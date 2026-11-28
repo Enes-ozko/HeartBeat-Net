@@ -6,8 +6,10 @@ from skimage import io, transform
 import numpy as np
 from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms, utils
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, ImageEnhance
 from random import random, randint
+import torchvision.transforms.functional as TF
+from torchvision.transforms import InterpolationMode
 
 # Ignore warnings
 import warnings
@@ -88,16 +90,30 @@ class MedicalImageDataset(Dataset):
         return len(self.imgs)
 
     def augment(self, img, mask):
-        if random() > 0.5:
-            img = ImageOps.flip(img)
-            mask = ImageOps.flip(mask)
-        if random() > 0.5:
-            img = ImageOps.mirror(img)
-            mask = ImageOps.mirror(mask)
+        """Augmentation anatomiquement plausible (V1), chaque transformation avec proba 0.5.
+
+        PAS de retournements (flips) : ils mettraient le ventricule droit du mauvais côté du
+        gauche, une image impossible en IRM cardiaque (constat d'Enes, essai du 16/11).
+        - rotation de -30° à +30° ;
+        - zoom de 0.9 à 1.1 et translation de -10 à +10 pixels ;
+        - luminosité et contraste de 0.8 à 1.2 (image seulement).
+        Géométrie : interpolation bilinéaire pour l'image, plus proche voisin pour le masque
+        (les valeurs 0 / 85 / 170 / 255 restent exactes) ; les zones ajoutées valent 0 (fond).
+        """
         if random() > 0.5:
             angle = random() * 60 - 30
-            img = img.rotate(angle)
-            mask = mask.rotate(angle)
+            img = img.rotate(angle, resample=Image.BILINEAR)
+            mask = mask.rotate(angle, resample=Image.NEAREST)
+        if random() > 0.5:
+            zoom = 0.9 + random() * 0.2
+            decalage = [randint(-10, 10), randint(-10, 10)]
+            img = TF.affine(img, angle=0, translate=decalage, scale=zoom, shear=0,
+                            interpolation=InterpolationMode.BILINEAR)
+            mask = TF.affine(mask, angle=0, translate=decalage, scale=zoom, shear=0,
+                             interpolation=InterpolationMode.NEAREST)
+        if random() > 0.5:
+            img = ImageEnhance.Brightness(img).enhance(0.8 + random() * 0.4)
+            img = ImageEnhance.Contrast(img).enhance(0.8 + random() * 0.4)
         return img, mask
 
     def __getitem__(self, index):

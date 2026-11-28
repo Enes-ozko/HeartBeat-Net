@@ -17,8 +17,10 @@ Choix techniques :
 
 Règle d'évaluation (la même que la branche d'Enes) : on n'utilise PAS la meilleure époque,
 car la choisir sur la validation puis rapporter son score sur cette même validation donne un
-chiffre optimiste. On évalue le DERNIER modèle (models/<nom>/last_model) et on choisit le lr
-sur le Dice de validation moyenné sur les N_DERNIERES dernières époques.
+chiffre optimiste. Pour COMPARER les configurations (lr, baseline / V1…), toutes les
+métriques (Dice, CE, Hausdorff, ASD) sont moyennées sur les N_DERNIERES dernières époques,
+et le lr est choisi sur le Dice ainsi moyenné. Le modèle RENDU est le dernier
+(models/<nom>/last_model) : son détail par classe décrit le modèle livré.
 """
 
 import csv
@@ -58,35 +60,49 @@ N_DERNIERES = 10
 
 
 def moyenne_dernieres_epoques(history, n=N_DERNIERES):
-    """Métriques de validation moyennées sur les n dernières époques de history.
+    """TOUTES les métriques de validation moyennées sur les n dernières époques de history.
 
-    Renvoie dice_moyen_dernieres (critère de choix du lr), son écart-type (stabilité de
-    la fin d'entraînement), le Dice par classe et la CE de validation sur ces époques.
+    Ce sont elles qui servent à comparer les configurations (lr, baseline / V1…) : une
+    seule époque est bruitée, la moyenne de 10 l'est beaucoup moins.
+    - Dice (critère de choix du lr) + son écart-type (stabilité de la fin d'entraînement) ;
+    - CE de validation ;
+    - Hausdorff et ASD (px) : calculés par runTraining aux N_DERNIERES dernières époques
+      seulement (calcul lent), dans history['val_hd_dernieres'] / ['val_asd_dernieres']
+      (une liste [classe 1, classe 2, classe 3] par époque). Absents d'un ancien
+      history.json -> NaN.
+    Par classe : moyenne sur les époques (NaN ignorés) ; « moyen » : moyenne des 3 classes.
     """
     d = np.asarray(history['val_dice_mean'][-n:], dtype=float)
     par_classe = np.asarray(history['val_dice'][-n:], dtype=float).mean(axis=0)
-    return {'dice_moyen_dernieres': float(d.mean()),
-            'dice_ecart_type_dernieres': float(d.std()),
-            'dice_dernieres_par_classe': [float(x) for x in par_classe],
-            'ce_val_dernieres': float(np.mean(history['val_ce'][-n:]))}
+    res = {'dice_moyen_dernieres': float(d.mean()),
+           'dice_ecart_type_dernieres': float(d.std()),
+           'dice_dernieres_par_classe': [float(x) for x in par_classe],
+           'ce_val_dernieres': float(np.mean(history['val_ce'][-n:]))}
+    for cle, nom in [('val_hd_dernieres', 'hd'), ('val_asd_dernieres', 'asd')]:
+        valeurs = np.asarray(history.get(cle, [])[-n:], dtype=float).reshape(-1, 3)
+        classes = [_moyenne_sans_nan(valeurs[:, c]) for c in range(3)]
+        res['{}_dernieres_par_classe'.format(nom)] = classes
+        res['{}_moyenne_dernieres'.format(nom)] = _moyenne_sans_nan(classes)
+    return res
 
 
 # --------------------------------------------------------------------------------------
 # Utilitaires fichiers
 # --------------------------------------------------------------------------------------
-def nom_modele(lr):
-    """Nom du modèle utilisé par la boucle de balayage : 'lr_<valeur>'."""
-    return 'lr_{}'.format(lr)
+def nom_modele(lr, prefixe='lr'):
+    """Nom du modèle utilisé par la boucle de balayage : '<prefixe>_<lr>'.
+    prefixe = 'lr' pour la baseline ('lr_0.01'), 'v1_lr' pour la V1 ('v1_lr_0.01'), etc."""
+    return '{}_{}'.format(prefixe, lr)
 
 
-def lire_historiques(lrs, dossier_stats='Results/Statistics'):
-    """Lit les fichiers history.json écrits par la boucle de balayage.
+def lire_historiques(lrs, dossier_stats='Results/Statistics', prefixe='lr'):
+    """Lit les fichiers history.json écrits par la boucle de balayage (une variante).
 
     Renvoie un dictionnaire {lr: history}. Lève une erreur explicite si un fichier manque.
     """
     historiques = {}
     for lr in lrs:
-        chemin = os.path.join(dossier_stats, nom_modele(lr), 'history.json')
+        chemin = os.path.join(dossier_stats, nom_modele(lr, prefixe), 'history.json')
         if not os.path.exists(chemin):
             raise FileNotFoundError("Historique introuvable : {} (lancer d'abord le balayage)".format(chemin))
         with open(chemin, encoding='utf-8') as f:
@@ -486,10 +502,10 @@ def evaluer_entrainement(nom, history, images, gt, noms, construire=None,
 
     1. charge models/<nom>/last_model (le DERNIER modèle, pas la meilleure époque) et
        prédit la validation une seule fois ;
-    2. calcule toutes les métriques de ce modèle (CE, Dice, Hausdorff, ASD, nb de
-       paramètres), y ajoute le Dice moyen des N_DERNIERES dernières époques (lu dans
-       history, critère de choix du lr) et écrit le tout dans
-       Results/Statistics/<nom>/metrics.json ;
+    2. calcule les métriques de ce modèle (CE, Dice, Hausdorff, ASD par classe, nb de
+       paramètres : décrivent le modèle rendu), y ajoute les métriques moyennées sur les
+       N_DERNIERES dernières époques (lues dans history : servent à comparer et au choix
+       du lr) et écrit le tout dans Results/Statistics/<nom>/metrics.json ;
     3. si figures=True, trace les courbes d'apprentissage et la figure qualitative de ce
        modèle dans Results/Figures/<nom>/ (figures fermées : rien ne s'affiche ici).
     Renvoie le dictionnaire des métriques.
@@ -529,34 +545,37 @@ def lire_metriques(nom):
         return json.load(f)
 
 
-def copier_figures(nom, dossier_resultats='Results'):
-    """Copie les figures d'un modèle (le retenu) à la racine de Results/ pour le rapport :
-    fig_learning_curves.png/.pdf et fig_qualitative.png/.pdf. Renvoie les fichiers copiés."""
+def copier_figures(nom, dossier_resultats='Results', suffixe=''):
+    """Copie les figures d'un modèle (le retenu d'une variante) à la racine de Results/ pour
+    le rapport : fig_learning_curves<suffixe>.png/.pdf et fig_qualitative<suffixe>.png/.pdf
+    (suffixe = '_baseline', '_v1'…). Renvoie les fichiers copiés."""
     copies = []
     for src, dst in [('learning_curves', 'fig_learning_curves'), ('qualitative', 'fig_qualitative')]:
         for ext in ('.png', '.pdf'):
             s = os.path.join(DOSSIER_FIGURES, nom, src + ext)
             if os.path.exists(s):
-                d = os.path.join(dossier_resultats, dst + ext)
+                d = os.path.join(dossier_resultats, dst + suffixe + ext)
                 shutil.copyfile(s, d)
                 copies.append(d)
     return copies
 
 
-# Un modèle = un dictionnaire :
-#   'nom'       : nom affiché dans le tableau (ex. 'Baseline', 'Modèle V1') ;
-#   'construire': fonction sans argument qui renvoie le réseau (non entraîné) ;
-#   'dossier'   : gabarit du modelName utilisé par la boucle de balayage, avec {lr}
-#                 (ex. 'lr_{lr}' pour la baseline, 'v1_lr_{lr}' pour un futur modèle).
+# Un modèle (une variante) = un dictionnaire :
+#   'nom'       : nom affiché dans le tableau (ex. 'Baseline', 'V1 (augmentation)') ;
+#   'tag'       : suffixe des fichiers de synthèse (ex. 'baseline' -> table_final_baseline.csv) ;
+#   'prefixe'   : préfixe du modelName de la boucle de balayage ('lr' -> lr_0.01,
+#                 'v1_lr' -> v1_lr_0.01) ;
+#   'construire': fonction sans argument qui renvoie le réseau (non entraîné).
 MODELES_PAR_DEFAUT = [
-    {'nom': 'Baseline', 'construire': lambda: UNet(N_CLASSES), 'dossier': 'lr_{lr}'},
+    {'nom': 'Baseline', 'tag': 'baseline', 'prefixe': 'lr', 'construire': lambda: UNet(N_CLASSES)},
 ]
 
-COLONNES_COMPARAISON = ['lr', 'modele', 'dice_moyen_dernieres', 'ce_moyenne', 'dice_moyen',
-                        'hd_moyenne_px', 'asd_moyenne_px', 'nb_parametres']
-ENTETES_COMPARAISON = ['lr', 'Modèle', 'Dice moyen ({} dernières ép.)'.format(N_DERNIERES),
-                       'CE (dernier modèle)', 'Dice (dernier modèle)', 'Hausdorff moyen (px)',
-                       'ASD moyenne (px)', 'Nb paramètres']
+# Toutes les métriques du tableau comparatif sont moyennées sur les N_DERNIERES dernières époques
+COLONNES_COMPARAISON = ['lr', 'modele', 'dice_moyen_dernieres', 'dice_ecart_type_dernieres',
+                        'ce_val_dernieres', 'hd_moyenne_dernieres', 'asd_moyenne_dernieres',
+                        'nb_parametres']
+ENTETES_COMPARAISON = ['lr', 'Modèle', 'Dice moyen', 'Dice écart-type', 'CE moyenne',
+                       'Hausdorff moyen (px)', 'ASD moyenne (px)', 'Nb paramètres']
 
 
 def tableau_comparatif(lrs, modeles=None):
@@ -571,11 +590,12 @@ def tableau_comparatif(lrs, modeles=None):
     lignes = []
     for lr in lrs:
         for m in modeles:
-            met = lire_metriques(m['dossier'].format(lr=lr))
+            met = lire_metriques(nom_modele(lr, m['prefixe']))
             if met is None:
                 print("[Avertissement] pas de metrics.json pour {} (lr = {})".format(m['nom'], lr))
-                met = {'dice_moyen_dernieres': nan, 'ce_moyenne': nan, 'dice_moyen': nan,
-                       'hd_moyenne_px': nan, 'asd_moyenne_px': nan,
+                met = {'dice_moyen_dernieres': nan, 'dice_ecart_type_dernieres': nan,
+                       'ce_val_dernieres': nan, 'hd_moyenne_dernieres': nan,
+                       'asd_moyenne_dernieres': nan,
                        'nb_parametres': compter_parametres(m['construire']())}
             ligne = {c: met[c] for c in COLONNES_COMPARAISON[2:]}
             ligne.update({'lr': lr, 'modele': m['nom']})
