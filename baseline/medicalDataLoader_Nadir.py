@@ -19,6 +19,17 @@ import pdb
 warnings.filterwarnings("ignore")
 
 
+def normaliser_image(img):
+    """Normalisation de l'intensité PAR IMAGE (z-score) : x' = (x - moyenne) / écart-type.
+
+    Les IRM n'ont pas la même échelle d'intensité d'un patient à l'autre (moyenne de 12 à 65
+    selon les images) : on ramène chaque image à moyenne 0 et écart-type 1 (cours, intra S5
+    « normaliser par image/volume »). Moyenne et écart-type sont ceux de CETTE image : la même
+    opération s'applique au train, à la validation et au test. Le masque n'est jamais touché.
+    """
+    return (img - img.mean()) / (img.std() + 1e-6)
+
+
 def make_dataset(root, mode):
     assert mode in ['train','val', 'test']
     items = []
@@ -71,7 +82,8 @@ def make_dataset(root, mode):
 class MedicalImageDataset(Dataset):
     """Face Landmarks dataset."""
 
-    def __init__(self, mode, root_dir, transform=None, mask_transform=None, augment=False, equalize=False):
+    def __init__(self, mode, root_dir, transform=None, mask_transform=None, augment=False, equalize=False,
+                 normalize=False):
         """
         Args:
             root_dir (string): Directory with all the images.
@@ -84,6 +96,7 @@ class MedicalImageDataset(Dataset):
         self.imgs = make_dataset(root_dir, mode)
         self.augmentation = augment
         self.equalize = equalize
+        self.normalize = normalize      # z-score par image (après ToTensor)
         self.mode = mode
 
     def __len__(self):
@@ -130,5 +143,8 @@ class MedicalImageDataset(Dataset):
         if self.transform:
             img = self.transform(img)
             mask = self.mask_transform(mask)
+
+        if self.normalize:
+            img = normaliser_image(img)
 
         return [img, mask, img_path]

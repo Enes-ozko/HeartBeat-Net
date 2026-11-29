@@ -89,20 +89,21 @@ def moyenne_dernieres_epoques(history, n=N_DERNIERES):
 # --------------------------------------------------------------------------------------
 # Utilitaires fichiers
 # --------------------------------------------------------------------------------------
-def nom_modele(lr, prefixe='lr'):
-    """Nom du modèle utilisé par la boucle de balayage : '<prefixe>_<lr>'.
-    prefixe = 'lr' pour la baseline ('lr_0.01'), 'v1_lr' pour la V1 ('v1_lr_0.01'), etc."""
-    return '{}_{}'.format(prefixe, lr)
+def nom_modele(lr, prefixe='lr', seed=None):
+    """Nom du modèle utilisé par la boucle d'entraînement : '<prefixe>_<lr>' ou, avec une
+    seed, '<prefixe>_<lr>_s<seed>' (ex. 'v1n_0.003_s2')."""
+    nom = '{}_{}'.format(prefixe, lr)
+    return nom if seed is None else '{}_s{}'.format(nom, seed)
 
 
-def lire_historiques(lrs, dossier_stats='Results/Statistics', prefixe='lr'):
+def lire_historiques(lrs, dossier_stats='Results/Statistics', prefixe='lr', seed=None):
     """Lit les fichiers history.json écrits par la boucle de balayage (une variante).
 
     Renvoie un dictionnaire {lr: history}. Lève une erreur explicite si un fichier manque.
     """
     historiques = {}
     for lr in lrs:
-        chemin = os.path.join(dossier_stats, nom_modele(lr, prefixe), 'history.json')
+        chemin = os.path.join(dossier_stats, nom_modele(lr, prefixe, seed), 'history.json')
         if not os.path.exists(chemin):
             raise FileNotFoundError("Historique introuvable : {} (lancer d'abord le balayage)".format(chemin))
         with open(chemin, encoding='utf-8') as f:
@@ -158,11 +159,12 @@ def sauvegarder_figure(fig, chemin_png):
 # --------------------------------------------------------------------------------------
 # A. Données, modèle et métriques (calculées UNE seule fois par modèle)
 # --------------------------------------------------------------------------------------
-def charger_validation(root_dir='./Data/'):
+def charger_validation(root_dir='./Data/', normaliser=False):
     """Charge toute la validation en mémoire (74 coupes 256x256 : c'est léger).
 
+    normaliser=True : z-score par image (même opération que l'entraînement de la variante).
     Renvoie :
-      images : tenseur float (N, 1, H, W) dans [0, 1]
+      images : tenseur float (N, 1, H, W) dans [0, 1] (ou normalisé)
       gt     : tenseur long (N, H, W) de classes 0..3 (via getTargetSegmentation)
       noms   : liste des noms de fichiers d'images
     """
@@ -176,6 +178,10 @@ def charger_validation(root_dir='./Data/'):
         images.append(to_tensor(Image.open(os.path.join(dossier_img, n_img))))
         masques.append(to_tensor(Image.open(os.path.join(dossier_gt, n_gt)).convert('L')))
     images = torch.stack(images)                 # (N, 1, H, W)
+    if normaliser:                               # z-score par image
+        m = images.mean(dim=(1, 2, 3), keepdim=True)
+        e = images.std(dim=(1, 2, 3), keepdim=True)
+        images = (images - m) / (e + 1e-6)
     masques = torch.stack(masques)               # (N, 1, H, W)
     gt = getTargetSegmentation(masques)          # (N, H, W) ; squeeze() du prof
     if gt.dim() == 2:                            # cas N = 1 : on garde l'axe des coupes
@@ -601,3 +607,112 @@ def tableau_comparatif(lrs, modeles=None):
             ligne.update({'lr': lr, 'modele': m['nom']})
             lignes.append(ligne)
     return lignes
+
+
+# --------------------------------------------------------------------------------------
+# F. Comparaison des variantes à lr fixé, sur plusieurs seeds
+# --------------------------------------------------------------------------------------
+NOMS_STRUCTURES = ['VD (classe 1)', 'Myo (classe 2)', 'VG (classe 3)']
+METRIQUES_VARIANTES = ['dice_moyen_dernieres', 'ce_val_dernieres', 'hd_moyenne_dernieres',
+                       'asd_moyenne_dernieres']
+ENTETES_METRIQUES = ['Dice moyen', 'CE moyenne', 'Hausdorff moyen (px)', 'ASD moyenne (px)']
+COLONNES_VARIANTES = (['variante', 'lr', 'n_seeds']
+                      + [c for k in METRIQUES_VARIANTES for c in (k, k + '_std')]
+                      + ['nb_parametres'])
+COLONNES_PAR_SEED = ['variante', 'lr', 'seed'] + METRIQUES_VARIANTES
+COLONNES_PAR_CLASSE = ['variante', 'structure', 'dice', 'dice_std', 'hd_px', 'hd_px_std',
+                       'asd_px', 'asd_px_std']
+
+
+def _moy_std(valeurs):
+    v = [x for x in valeurs if not np.isnan(x)]
+    if not v:
+        return float('nan'), float('nan')
+    return float(np.mean(v)), float(np.std(v))
+
+
+def agreger_seeds(variantes, lrs, seeds):
+    """Une ligne par (variante, lr) : chaque métrique (déjà moyennée sur les N_DERNIERES
+    dernières époques) est moyennée sur les seeds, avec son écart-type entre seeds.
+
+    variantes : liste de dicts {'nom', 'prefixe'}. Les seeds manquantes sont ignorées
+    (n_seeds l'indique). Renvoie (lignes, lignes_par_seed).
+    """
+    lignes, par_seed = [], []
+    for v in variantes:
+        for lr in lrs:
+            mets = []
+            for s in seeds:
+                m = lire_metriques(nom_modele(lr, v['prefixe'], s))
+                if m is not None:
+                    mets.append(m)
+                    par_seed.append(dict({k: m[k] for k in METRIQUES_VARIANTES},
+                                         variante=v['nom'], lr=lr, seed=s))
+            ligne = {'variante': v['nom'], 'lr': lr, 'n_seeds': len(mets),
+                     'nb_parametres': mets[0]['nb_parametres'] if mets else float('nan')}
+            for k in METRIQUES_VARIANTES:
+                ligne[k], ligne[k + '_std'] = _moy_std([m[k] for m in mets])
+            lignes.append(ligne)
+    return lignes, par_seed
+
+
+def tableau_variantes_markdown(lignes):
+    """Tableau markdown « moyenne ± écart-type entre seeds » pour chaque métrique."""
+    txt = '| Variante | lr | Seeds | ' + ' | '.join(ENTETES_METRIQUES) + ' | Nb paramètres |\n'
+    txt += '|' + '|'.join(['---'] * (len(ENTETES_METRIQUES) + 4)) + '|\n'
+    for l in lignes:
+        cases = []
+        for k in METRIQUES_VARIANTES:
+            nd = 4 if k in ('dice_moyen_dernieres', 'ce_val_dernieres') else 2
+            cases.append('n/d' if np.isnan(l[k]) else
+                         '{:.{n}f} ± {:.{n}f}'.format(l[k], l[k + '_std'], n=nd))
+        txt += '| {} | {} | {} | {} | {} |\n'.format(l['variante'], l['lr'], l['n_seeds'],
+                                                     ' | '.join(cases), _formater(l['nb_parametres']))
+    return txt
+
+
+def tableau_par_classe(variantes, lr, seeds):
+    """Dice, Hausdorff et ASD par structure (VD, Myo, VG) : moyenne sur les N_DERNIERES
+    dernières époques puis sur les seeds. Une ligne par (variante, structure)."""
+    lignes = []
+    for v in variantes:
+        mets = [m for m in (lire_metriques(nom_modele(lr, v['prefixe'], s)) for s in seeds) if m]
+        if not mets:
+            continue
+        for c, nom_c in enumerate(NOMS_STRUCTURES):
+            ligne = {'variante': v['nom'], 'structure': nom_c}
+            for cle, col in [('dice_dernieres_par_classe', 'dice'), ('hd_dernieres_par_classe', 'hd_px'),
+                             ('asd_dernieres_par_classe', 'asd_px')]:
+                ligne[col], ligne[col + '_std'] = _moy_std([m[cle][c] for m in mets])
+            lignes.append(ligne)
+    return lignes
+
+
+def figure_comparaison_variantes(courbes, chemin_png):
+    """(a) Dice moyen de validation et (b) CE de validation par époque, une courbe par
+    variante : moyenne sur les seeds, bande = ± écart-type entre seeds.
+    courbes : {nom de variante: [history de chaque seed]}."""
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
+    cmap = plt.cm.viridis
+    for k, (nom, hists) in enumerate(courbes.items()):
+        couleur = cmap(k / max(len(courbes) - 1, 1))
+        for ax, cle in zip(axes, ['val_dice_mean', 'val_ce']):
+            n = min(len(h[cle]) for h in hists)
+            y = np.array([h[cle][:n] for h in hists], dtype=float)
+            ep = np.arange(1, n + 1)
+            ax.plot(ep, y.mean(axis=0), color=couleur, linewidth=1.8,
+                    label='{} ({} seed{})'.format(nom, len(hists), 's' if len(hists) > 1 else ''))
+            if len(hists) > 1:
+                ax.fill_between(ep, y.mean(axis=0) - y.std(axis=0), y.mean(axis=0) + y.std(axis=0),
+                                color=couleur, alpha=0.2)
+    axes[0].set_ylabel('Dice moyen de validation')
+    axes[0].set_ylim(0, 1)
+    axes[0].set_title('(a) Dice de validation par époque')
+    axes[1].set_ylabel('CE de validation')
+    axes[1].set_title('(b) CE de validation par époque')
+    for ax in axes:
+        ax.set_xlabel('Époque')
+        ax.grid(True, alpha=0.3)
+        ax.legend(fontsize=8)
+    fig.tight_layout()
+    return fig, sauvegarder_figure(fig, chemin_png)
