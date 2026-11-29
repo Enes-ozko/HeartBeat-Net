@@ -195,3 +195,22 @@ def poids_rampup(epoque, duree):
         return 1.0
     t = 1.0 - epoque / duree
     return float(np.exp(-5.0 * t * t))
+
+
+# ---------------------------------------------------------------------------
+# Mean Teacher : perturbation des images non annotées (même méthode que le Mean Teacher d'Enes)
+# ---------------------------------------------------------------------------
+# Enes perturbe des images brutes dans [0, 1] : contraste x[0.8, 1.2], décalage de luminosité ±0.1,
+# bruit gaussien d'écart-type 0.03. Nos images sont déjà normalisées (z-score par image), où une unité
+# vaut l'écart-type de l'image, environ 0.175 en intensité brute (médiane sur les images, après écrêtage).
+# On garde donc la même force de perturbation en divisant le décalage et le bruit par 0.175 :
+# décalage ±0.57, bruit 0.17 (le contraste, multiplicatif, ne change pas).
+ECART_TYPE_BRUT = 0.175
+
+
+def perturbation_mt(x, contraste=(0.8, 1.2), decalage=0.1 / ECART_TYPE_BRUT, sigma_bruit=0.03 / ECART_TYPE_BRUT):
+    """Perturbation aléatoire, différente pour chaque image du batch : contraste, luminosité, bruit."""
+    n = x.size(0)
+    c = torch.empty(n, 1, 1, 1, device=x.device).uniform_(*contraste)
+    b = torch.empty(n, 1, 1, 1, device=x.device).uniform_(-decalage, decalage)
+    return x * c + b + torch.randn_like(x) * sigma_bruit
