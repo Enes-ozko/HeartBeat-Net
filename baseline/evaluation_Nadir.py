@@ -178,7 +178,10 @@ def charger_validation(root_dir='./Data/', normaliser=False):
         images.append(to_tensor(Image.open(os.path.join(dossier_img, n_img))))
         masques.append(to_tensor(Image.open(os.path.join(dossier_gt, n_gt)).convert('L')))
     images = torch.stack(images)                 # (N, 1, H, W)
-    if normaliser:                               # z-score par image
+    if normaliser == 'ecretage':                 # écrêtage 1-99 % puis z-score (V4b), même code que l'entraînement
+        from medicalDataLoader_Nadir import normaliser_image
+        images = torch.stack([normaliser_image(im, ecretage=True) for im in images])
+    elif normaliser:                             # z-score par image
         m = images.mean(dim=(1, 2, 3), keepdim=True)
         e = images.std(dim=(1, 2, 3), keepdim=True)
         images = (images - m) / (e + 1e-6)
@@ -219,6 +222,36 @@ def predire_et_ce(net, images, gt, batch_size=8):
             n_pixels += cible.numel()
             preds.append(torch.argmax(sortie, dim=1))
     return torch.cat(preds), somme_ce / n_pixels
+
+
+def garder_plus_grande_composante(preds, n_classes=N_CLASSES, ratio_min=None):
+    """Post-traitement par composantes connexes (8-connexité), coupe par coupe et structure
+    par structure (VD, Myo, VG). Aucun réentraînement : on l'applique aux prédictions d'un
+    modèle déjà entraîné.
+      - ratio_min=None : ne garde que la plus grande tache, les autres repassent en fond
+        (version classique, celle d'Enes) ;
+      - ratio_min=0.2  : version douce, n'enlève que les taches de moins de 20 % de la plus
+        grande. Sur la V4, la version classique dégrade l'ASD (3.10 -> 4.00 px) : en 2D, un
+        Myo en anneau ou un VD basal se coupe parfois en deux vrais morceaux, et la version
+        classique en efface un. La version douce garde le gain sur le Hausdorff
+        (11.4 -> 10.4 px) sans abîmer l'ASD (3.10 -> 3.17).
+    preds : tenseur (N, H, W) de classes -> tenseur de même forme, nettoyé.
+    """
+    from scipy import ndimage
+    p_np = preds.cpu().numpy().copy()
+    connexite = np.ones((3, 3), dtype=int)
+    for k in range(p_np.shape[0]):
+        for c in range(1, n_classes):
+            etiquettes, n = ndimage.label(p_np[k] == c, structure=connexite)
+            if n > 1:
+                tailles = np.asarray(ndimage.sum(np.ones_like(etiquettes), etiquettes, range(1, n + 1)))
+                if ratio_min is None:
+                    a_enlever = [j for j in range(n) if j != int(np.argmax(tailles))]
+                else:
+                    a_enlever = [j for j in range(n) if tailles[j] < ratio_min * tailles.max()]
+                for j in a_enlever:
+                    p_np[k][etiquettes == j + 1] = 0
+    return torch.from_numpy(p_np).to(preds.device)
 
 
 def distances_par_classe(preds, gt, n_classes=N_CLASSES):
@@ -635,12 +668,13 @@ def agreger_seeds(variantes, lrs, seeds):
     """Une ligne par (variante, lr) : chaque métrique (déjà moyennée sur les N_DERNIERES
     dernières époques) est moyennée sur les seeds, avec son écart-type entre seeds.
 
-    variantes : liste de dicts {'nom', 'prefixe'}. Les seeds manquantes sont ignorées
-    (n_seeds l'indique). Renvoie (lignes, lignes_par_seed).
+    variantes : liste de dicts {'nom', 'prefixe'} (+ 'lr' optionnel : lr propre à la variante,
+    sinon ceux de `lrs`). Les seeds manquantes sont ignorées (n_seeds l'indique).
+    Renvoie (lignes, lignes_par_seed).
     """
     lignes, par_seed = [], []
     for v in variantes:
-        for lr in lrs:
+        for lr in ([v['lr']] if 'lr' in v else lrs):
             mets = []
             for s in seeds:
                 m = lire_metriques(nom_modele(lr, v['prefixe'], s))
@@ -676,7 +710,7 @@ def tableau_par_classe(variantes, lr, seeds):
     dernières époques puis sur les seeds. Une ligne par (variante, structure)."""
     lignes = []
     for v in variantes:
-        mets = [m for m in (lire_metriques(nom_modele(lr, v['prefixe'], s)) for s in seeds) if m]
+        mets = [m for m in (lire_metriques(nom_modele(v.get('lr', lr), v['prefixe'], s)) for s in seeds) if m]
         if not mets:
             continue
         for c, nom_c in enumerate(NOMS_STRUCTURES):
