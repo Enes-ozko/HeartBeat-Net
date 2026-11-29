@@ -77,19 +77,20 @@ Dernier modèle de chaque méthode, avec post-traitement. Dice moyen des 10 dern
 
 Toutes les métriques y sont moyennées sur les 10 dernières époques puis sur les 3 graines (moyenne ± écart-type).
 
-Résultats du dernier run de Nadir (`resultats/nadir/` : tableaux CSV, figures et notebook exécuté `resultat_Nadir.ipynb`) :
+Résultats de Nadir, un dossier par run Kaggle dans `resultats/nadir/` (tableaux CSV, figures, notebook exécuté `resultat_Nadir.ipynb`) :
 
-| Variante | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
-|---|---|---|---|---|---|---|
-| V4b (+ cosinus, lr 1e-3, écrêtage) | 3 | 0.819 ± 0.008 | 0.045 ± 0.003 | 9.93 ± 0.53 | 2.82 ± 0.29 | 3 844 388 |
-| V4b + FixMatch | 3 | 0.808 ± 0.033 | 0.051 ± 0.015 | 8.93 ± 1.54 | 2.41 ± 0.29 | 3 844 388 |
-| V4 + cosinus, lr 1e-3 (sans écrêtage) | 1 | 0.831 | 0.043 | 10.97 | 3.18 | 3 844 388 |
+| Variante | Run | lr | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
+|---|---|---|---|---|---|---|---|---|
+| V3 (+ padding) | `run_v3_v4_v5` | 3e-3 | 3 | 0.735 ± 0.018 | 0.079 ± 0.012 | 15.05 ± 2.58 | 4.23 ± 0.30 | 60 664 |
+| V4 (+ filtres x8) | `run_v3_v4_v5` | 3e-3 | 3 | 0.815 ± 0.003 | 0.056 ± 0.002 | 9.87 ± 0.18 | 2.83 ± 0.12 | 3 844 388 |
+| V5 (+ 2 conv par niveau) | `run_v3_v4_v5` | 3e-3 | 3 | 0.783 ± 0.025 | 0.080 ± 0.015 | 11.23 ± 1.72 | 2.86 ± 0.29 | 7 765 508 |
+| V4 + cosinus, lr 1e-3 (sans écrêtage) | `run_v4b_fixmatch` | 1e-3 | 1 | 0.831 | 0.043 | 10.97 | 3.18 | 3 844 388 |
+| V4b (+ cosinus, lr 1e-3, écrêtage) | `run_v4b_fixmatch` | 1e-3 | 3 | 0.819 ± 0.008 | 0.045 ± 0.003 | 9.93 ± 0.53 | 2.82 ± 0.29 | 3 844 388 |
+| V4b + FixMatch | `run_v4b_fixmatch` | 1e-3 | 3 | 0.808 ± 0.033 | 0.051 ± 0.015 | 8.93 ± 1.54 | 2.41 ± 0.29 | 3 844 388 |
 
-Dice par structure (VD / Myo / VG) : V4b 0.796 / 0.763 / 0.898 ; V4b + FixMatch 0.783 / 0.758 / 0.883 ; V4 + cosinus 0.806 / 0.772 / 0.914.
+Dice par structure (VD / Myo / VG) : V3 0.699 / 0.678 / 0.827 ; V4 0.777 / 0.768 / 0.901 ; V5 0.746 / 0.734 / 0.870 ; V4 + cosinus 0.806 / 0.772 / 0.914 ; V4b 0.796 / 0.763 / 0.898 ; V4b + FixMatch 0.783 / 0.758 / 0.883.
 
-FixMatch ne bat pas la V4b en Dice (0.808 contre 0.819) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais il améliore les contours (Hausdorff et ASD plus bas). Les résultats de la Baseline et des versions V1 à V5 viennent de runs précédents de Nadir et ne sont pas dans ce dossier.
-
-Différences avec les chiffres ci-dessus : la baseline+ et le Mean Teacher sont mesurés sur un seul entraînement (graine 0), sur le dernier modèle avec post-traitement, sans normalisation par image. Le Mean Teacher part de la baseline+, FixMatch de la V4b.
+Lecture : le gros gain vient des 8 fois plus de filtres (V3 0.735 → V4 0.815) ; une 2e convolution par niveau fait moins bien (V5 0.783, deux fois plus de paramètres pour 204 images). La V4b retrouve la baseline+ (0.819 contre 0.818 : même architecture, recette proche). FixMatch ne bat pas la V4b en Dice (0.808) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais améliore les contours (Hausdorff et ASD plus bas). Les résultats de la Baseline et des versions V1, V1n et V2 ne sont pas encore dans le dépôt.
 
 ### Test sur 50 patients inconnus (Hugo)
 
@@ -112,7 +113,7 @@ Validation croisée en 5 plis par patient (66 patients) :
 | Encodeur du UNet réentraîné + tête | 17 / 66 = 26 % |
 | **Mesures du cœur par le UNet + ensemble de 10 réseaux** | **56 / 66 = 84.8 %** |
 
-Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie), et ceux de Nadir dans `resultats/nadir/`.
+Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie), et ceux de Nadir dans `resultats/nadir/` (un dossier par run).
 
 ## Organisation
 
