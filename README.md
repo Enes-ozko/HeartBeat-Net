@@ -75,7 +75,19 @@ Dernier modèle de chaque méthode, avec post-traitement. Dice moyen des 10 dern
 | V4b | V4 + scheduler cosinus, lr 1e-3, écrêtage des intensités (percentiles 1 et 99) |
 | V4b + FixMatch | V4b + images sans masque (seuil de confiance 0,95, poids 1, montée sur 30 époques) |
 
-Toutes les métriques y sont moyennées sur les 10 dernières époques puis sur les 3 graines (moyenne ± écart-type). Les tableaux et figures sont écrits dans `baseline/Results/` quand le notebook tourne (`table_variantes.csv`, `table_par_structure.csv`, `fig_comparaison_variantes.png`). Ces chiffres ne sont pas encore dans le dépôt.
+Toutes les métriques y sont moyennées sur les 10 dernières époques puis sur les 3 graines (moyenne ± écart-type).
+
+Résultats du dernier run de Nadir (`resultats/nadir/` : tableaux CSV, figures et notebook exécuté `resultat_Nadir.ipynb`) :
+
+| Variante | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
+|---|---|---|---|---|---|---|
+| V4b (+ cosinus, lr 1e-3, écrêtage) | 3 | 0.819 ± 0.008 | 0.045 ± 0.003 | 9.93 ± 0.53 | 2.82 ± 0.29 | 3 844 388 |
+| V4b + FixMatch | 3 | 0.808 ± 0.033 | 0.051 ± 0.015 | 8.93 ± 1.54 | 2.41 ± 0.29 | 3 844 388 |
+| V4 + cosinus, lr 1e-3 (sans écrêtage) | 1 | 0.831 | 0.043 | 10.97 | 3.18 | 3 844 388 |
+
+Dice par structure (VD / Myo / VG) : V4b 0.796 / 0.763 / 0.898 ; V4b + FixMatch 0.783 / 0.758 / 0.883 ; V4 + cosinus 0.806 / 0.772 / 0.914.
+
+FixMatch ne bat pas la V4b en Dice (0.808 contre 0.819) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais il améliore les contours (Hausdorff et ASD plus bas). Les résultats de la Baseline et des versions V1 à V5 viennent de runs précédents de Nadir et ne sont pas dans ce dossier.
 
 Différences avec les chiffres ci-dessus : la baseline+ et le Mean Teacher sont mesurés sur un seul entraînement (graine 0), sur le dernier modèle avec post-traitement, sans normalisation par image. Le Mean Teacher part de la baseline+, FixMatch de la V4b.
 
@@ -100,7 +112,7 @@ Validation croisée en 5 plis par patient (66 patients) :
 | Encodeur du UNet réentraîné + tête | 17 / 66 = 26 % |
 | **Mesures du cœur par le UNet + ensemble de 10 réseaux** | **56 / 66 = 84.8 %** |
 
-Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie).
+Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie), et ceux de Nadir dans `resultats/nadir/`.
 
 ## Organisation
 
@@ -122,7 +134,7 @@ classification/     Tâche 2
   classification_Enes.py             patients, paires ED/ES, mesures du cœur, modèles
   groupes.csv                        diagnostic de chaque patient (tiré de MetaData)
   evaluer_classification.py          évaluation ou prédiction en ligne de commande
-resultats/          figures et tableaux du run final
+resultats/          figures et tableaux du run final ; resultats/nadir/ : ablation et FixMatch
 ```
 
 Dans chaque dossier, `UNet_Base_*.py` est le réseau, `medicalDataLoader_*.py` le chargement des données et `utils_*.py` les métriques et le post-traitement. Les fichiers `_Enes` sont copiés dans chaque dossier pour que chaque partie soit autonome.
