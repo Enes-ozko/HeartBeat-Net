@@ -121,6 +121,10 @@ Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de 
 ## Organisation
 
 ```
+commun/                   code partagé par toutes les parties
+  UNet_Base.py                      UNet (32 à 512 filtres, padding)
+  medicalDataLoader.py              chargement des données, augmentation, images non annotées, pseudo-labels
+  utils.py                          DiceLoss, Dice, Hausdorff, ASD, post-traitement, évaluation, figures
 baseline/                 Tâche 1A
   ablation.ipynb                    baseline du prof et étude d'ablation (V1 à V5, V4b, V4b + FixMatch)
   evaluation_ablation.py            CE, Dice, Hausdorff, ASD, moyennes sur les graines, tableaux, figures
@@ -141,7 +145,7 @@ resultats/                figures et tableaux du run final
   ablation/                         baseline, étude d'ablation et FixMatch (un dossier par run)
 ```
 
-Dans chaque dossier, `UNet_Base.py` est le réseau, `medicalDataLoader.py` le chargement des données et `utils.py` les métriques et le post-traitement ; ils sont copiés dans chaque dossier pour que chaque partie soit autonome. L'étude d'ablation a ses propres fichiers (`*_ablation.py`), avec un UNet configurable.
+Les notebooks et scripts chargent le code partagé depuis `commun/` (une ligne `sys.path.insert` en tête) : il faut donc garder le dépôt entier et lancer chaque notebook depuis son dossier. L'étude d'ablation a ses propres fichiers dans `baseline/` (`*_ablation.py`, `progressBar.py`), avec un UNet configurable.
 
 ## Réentraîner
 

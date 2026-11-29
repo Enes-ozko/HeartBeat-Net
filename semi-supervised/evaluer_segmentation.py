@@ -8,6 +8,7 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 import torchvision.transforms.functional as TF
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'commun'))
 from UNet_Base import UNet
 from medicalDataLoader import MedicalImageDataset, list_png
 from utils import dice_per_class, hausdorff_per_class, asd_per_class, keep_largest_component

@@ -5,6 +5,7 @@ import random
 import numpy as np
 import torch
 
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'commun'))
 from UNet_Base import UNet
 from classification_utils import CLASSES, load_groups, find_scans, heart_features, FeatureClassifier
 

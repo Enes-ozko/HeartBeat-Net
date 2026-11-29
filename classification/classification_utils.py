@@ -7,6 +7,8 @@ import torchvision.transforms.functional as TF
 from PIL import Image
 from torch.utils.data import Dataset
 
+import sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'commun'))
 from utils import keep_largest_component
 
 CLASSES = ['NOR', 'MINF', 'DCM', 'HCM', 'RV']
