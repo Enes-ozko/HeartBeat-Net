@@ -128,8 +128,7 @@ baseline/           Tâche 1A
 semi-supervised/    Tâche 1B
   semiSupervised_Enes.ipynb   essai : pseudo-labels
   meanTeacher_Enes.ipynb      méthode retenue : Mean Teacher (réglage FINAL : entraînement + validation)
-  figures_Enes.ipynb          figures et tableau des résultats
-  predict_Enes.ipynb          masques PNG avec le modèle rendu
+  figures_Enes.ipynb          figures (écrites dans resultats/) et tableau des résultats
   evaluer_segmentation.py     évaluation ou prédiction en ligne de commande
   performances_mean_teacher_test_ACDC.pdf   test du modèle rendu sur 50 patients inconnus (Hugo)
 classification/     Tâche 2

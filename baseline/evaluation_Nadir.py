@@ -34,7 +34,6 @@ from PIL import Image
 from torchvision import transforms
 from medpy.metric.binary import hd, assd
 
-import matplotlib
 import matplotlib.pyplot as plt
 from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
@@ -224,36 +223,6 @@ def predire_et_ce(net, images, gt, batch_size=8):
     return torch.cat(preds), somme_ce / n_pixels
 
 
-def garder_plus_grande_composante(preds, n_classes=N_CLASSES, ratio_min=None):
-    """Post-traitement par composantes connexes (8-connexité), coupe par coupe et structure
-    par structure (VD, Myo, VG). Aucun réentraînement : on l'applique aux prédictions d'un
-    modèle déjà entraîné.
-      - ratio_min=None : ne garde que la plus grande tache, les autres repassent en fond
-        (version classique, celle d'Enes) ;
-      - ratio_min=0.2  : version douce, n'enlève que les taches de moins de 20 % de la plus
-        grande. Sur la V4, la version classique dégrade l'ASD (3.10 -> 4.00 px) : en 2D, un
-        Myo en anneau ou un VD basal se coupe parfois en deux vrais morceaux, et la version
-        classique en efface un. La version douce garde le gain sur le Hausdorff
-        (11.4 -> 10.4 px) sans abîmer l'ASD (3.10 -> 3.17).
-    preds : tenseur (N, H, W) de classes -> tenseur de même forme, nettoyé.
-    """
-    from scipy import ndimage
-    p_np = preds.cpu().numpy().copy()
-    connexite = np.ones((3, 3), dtype=int)
-    for k in range(p_np.shape[0]):
-        for c in range(1, n_classes):
-            etiquettes, n = ndimage.label(p_np[k] == c, structure=connexite)
-            if n > 1:
-                tailles = np.asarray(ndimage.sum(np.ones_like(etiquettes), etiquettes, range(1, n + 1)))
-                if ratio_min is None:
-                    a_enlever = [j for j in range(n) if j != int(np.argmax(tailles))]
-                else:
-                    a_enlever = [j for j in range(n) if tailles[j] < ratio_min * tailles.max()]
-                for j in a_enlever:
-                    p_np[k][etiquettes == j + 1] = 0
-    return torch.from_numpy(p_np).to(preds.device)
-
-
 def distances_par_classe(preds, gt, n_classes=N_CLASSES):
     """Hausdorff (medpy hd) et ASD (medpy assd, symétrique), coupe par coupe, en PIXELS.
 
@@ -287,12 +256,6 @@ def distances_par_classe(preds, gt, n_classes=N_CLASSES):
                   'n_pred_vide': n_pred_vide,
                   'n_gt_vide': n_gt_vide}
     return res
-
-
-COLONNES_FINAL = ['classe', 'dice', 'hd_moyenne_px', 'hd_ecart_type_px', 'asd_moyenne_px',
-                  'n_coupes_hd', 'n_pred_vide_gt_non_vide', 'n_gt_vide_pred_non_vide']
-ENTETES_FINAL = ['Classe', 'Dice', 'HD moyenne (px)', 'HD écart-type (px)', 'ASD moyenne (px)',
-                 'Coupes avec HD', 'Préd. vide / vérité non vide', 'Vérité vide / préd. non vide']
 
 
 def _moyenne_sans_nan(valeurs):
@@ -481,51 +444,6 @@ def figure_qualitative(images, gt, preds, choix, noms, dices_coupes, chemin_png)
 # --------------------------------------------------------------------------------------
 # D. Sensibilité au learning rate (compare les lr : tracée après le balayage)
 # --------------------------------------------------------------------------------------
-def figure_balayage_lr(historiques, chemin_png):
-    """(a) Dice final (moyenne des N_DERNIERES dernières époques) selon le lr ;
-    (b) Dice moyen de validation par époque pour chaque lr.
-
-    Couleurs de classes communes aux autres figures, époques numérotées à partir de 1.
-    """
-    lrs = list(historiques.keys())
-    fins = [moyenne_dernieres_epoques(historiques[lr]) for lr in lrs]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 4))
-
-    # (a) Dice de fin d'entraînement en fonction du learning rate (barres = écart-type)
-    ax = axes[0]
-    per_class = np.array([f['dice_dernieres_par_classe'] for f in fins])
-    for c in range(3):
-        ax.plot(lrs, per_class[:, c], marker='o', linestyle='--', linewidth=1,
-                color=COULEURS_CLASSES[c + 1], label='Classe {}'.format(c + 1))
-    ax.errorbar(lrs, [f['dice_moyen_dernieres'] for f in fins],
-                yerr=[f['dice_ecart_type_dernieres'] for f in fins],
-                marker='o', linewidth=2.5, capsize=3, color=COULEUR_MOYENNE, label='Moyenne')
-    ax.set_xscale('log')
-    ax.set_xlabel("Learning rate")
-    ax.set_ylabel("Dice de validation\n(moy. des {} dernières époques)".format(N_DERNIERES))
-    ax.set_ylim(0, 1)
-    ax.grid(True, alpha=0.3)
-    ax.legend()
-    ax.set_title("(a) Dice de fin d'entraînement selon le lr")
-
-    # (b) Évolution du Dice moyen de validation par époque
-    ax = axes[1]
-    cmap = plt.cm.viridis
-    for k, lr in enumerate(lrs):
-        y = historiques[lr]['val_dice_mean']
-        ax.plot(np.arange(1, len(y) + 1), y, color=cmap(k / max(len(lrs) - 1, 1)),
-                label='lr = {}'.format(lr))
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True))   # époques entières
-    ax.set_xlabel("Époque")
-    ax.set_ylabel("Dice moyen de validation")
-    ax.set_ylim(0, 1)
-    ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8)
-    ax.set_title("(b) Évolution du Dice de validation")
-
-    fig.tight_layout()
-    ecrits = sauvegarder_figure(fig, chemin_png)
-    return fig, ecrits
 
 
 # --------------------------------------------------------------------------------------
@@ -613,33 +531,6 @@ MODELES_PAR_DEFAUT = [
 COLONNES_COMPARAISON = ['lr', 'modele', 'dice_moyen_dernieres', 'dice_ecart_type_dernieres',
                         'ce_val_dernieres', 'hd_moyenne_dernieres', 'asd_moyenne_dernieres',
                         'nb_parametres']
-ENTETES_COMPARAISON = ['lr', 'Modèle', 'Dice moyen', 'Dice écart-type', 'CE moyenne',
-                       'Hausdorff moyen (px)', 'ASD moyenne (px)', 'Nb paramètres']
-
-
-def tableau_comparatif(lrs, modeles=None):
-    """Une ligne par (learning rate, modèle), groupée par lr. AUCUN recalcul : on lit
-    les metrics.json écrits par evaluer_entrainement pendant le balayage.
-
-    Si un modèle n'a pas encore été évalué pour un lr, la ligne est créée avec 'n/d'
-    (le nombre de paramètres reste calculé à partir de l'architecture).
-    """
-    modeles = modeles or MODELES_PAR_DEFAUT
-    nan = float('nan')
-    lignes = []
-    for lr in lrs:
-        for m in modeles:
-            met = lire_metriques(nom_modele(lr, m['prefixe']))
-            if met is None:
-                print("[Avertissement] pas de metrics.json pour {} (lr = {})".format(m['nom'], lr))
-                met = {'dice_moyen_dernieres': nan, 'dice_ecart_type_dernieres': nan,
-                       'ce_val_dernieres': nan, 'hd_moyenne_dernieres': nan,
-                       'asd_moyenne_dernieres': nan,
-                       'nb_parametres': compter_parametres(m['construire']())}
-            ligne = {c: met[c] for c in COLONNES_COMPARAISON[2:]}
-            ligne.update({'lr': lr, 'modele': m['nom']})
-            lignes.append(ligne)
-    return lignes
 
 
 # --------------------------------------------------------------------------------------
