@@ -128,3 +128,22 @@ def dice_per_class(pred, gt, n_classes=4):
         dices.append(((2 * inter + 1e-8) / (p.sum() + g.sum() + 1e-8)).item())
     return dices                            # [Dice classe 1, classe 2, classe 3]
 
+
+
+def dice_loss_souple(logits, cible, eps=1e-6):
+    """Perte Dice « souple » sur les 3 structures (cours, séances 8-9, section 9).
+
+    - souple : on utilise les scores du softmax (pas l'argmax, non dérivable), donc le
+      réseau reçoit un gradient même quand il hésite ;
+    - sans le fond : Dice calculé pour chaque classe 1..3 (VD, Myo, VG) puis moyenné ;
+      inclure le fond, immense, masquerait les petites structures ;
+    - sommes sur tout le batch : Dice_c = 2 Σ y s / (Σ y + Σ s) ; perte = 1 - moyenne.
+    logits : (N, C, H, W) sorties brutes du réseau ; cible : (N, H, W) classes 0..C-1.
+    """
+    probs = torch.softmax(logits, dim=1)
+    onehot = F.one_hot(cible, probs.shape[1]).permute(0, 3, 1, 2).float()
+    dims = (0, 2, 3)
+    inter = (probs * onehot).sum(dims)
+    denom = probs.sum(dims) + onehot.sum(dims)
+    dice = (2 * inter + eps) / (denom + eps)
+    return 1 - dice[1:].mean()
