@@ -117,7 +117,7 @@ class MedicalImageDataset(Dataset):
         """Augmentation anatomiquement plausible (V1), chaque transformation avec proba 0.5.
 
         PAS de retournements (flips) : ils mettraient le ventricule droit du mauvais côté du
-        gauche, une image impossible en IRM cardiaque (constat d'Enes, essai du 16/11).
+        gauche, une image impossible en IRM cardiaque (constaté lors d'un essai).
         - rotation de -30° à +30° ;
         - zoom de 0.9 à 1.1 et translation de -10 à +10 pixels ;
         - luminosité et contraste de 0.8 à 1.2 (image seulement).
@@ -168,7 +168,7 @@ class UnlabeledImageDataset(MedicalImageDataset):
 
     Renvoie la « vue faible » : la même augmentation que les images annotées (augment=True),
     puis la même normalisation. La vue forte est fabriquée ensuite sur le GPU à partir de
-    cette vue faible (utils_Nadir.augmentation_forte), donc les deux vues restent alignées
+    cette vue faible (utils_ablation.augmentation_forte), donc les deux vues restent alignées
     pixel à pixel et le pseudo-label de la vue faible vaut pour la vue forte.
     """
 

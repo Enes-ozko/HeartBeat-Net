@@ -8,9 +8,9 @@ from PIL import Image
 from torch.utils.data import DataLoader, Dataset
 import torchvision.transforms.functional as TF
 
-from UNet_Base_Enes import UNet
-from medicalDataLoader_Enes import MedicalImageDataset, list_png
-from utils_Enes import dice_per_class, hausdorff_per_class, asd_per_class, keep_largest_component
+from UNet_Base import UNet
+from medicalDataLoader import MedicalImageDataset, list_png
+from utils import dice_per_class, hausdorff_per_class, asd_per_class, keep_largest_component
 
 # ---------------- CONFIG ----------------
 CHECKPOINT = sys.argv[1] if len(sys.argv) > 1 else 'models/mean_teacher_final/last.pth'

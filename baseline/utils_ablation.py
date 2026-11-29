@@ -4,7 +4,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.autograd import Variable
 import os
-from progressBar_Nadir import printProgressBar
+from progressBar import printProgressBar
 
 
 
@@ -95,7 +95,7 @@ def augmentation_forte(x, p_bruit=0.8, sigma_bruit=(0.05, 0.25), p_flou=0.5, sig
 
 def poids_rampup(epoque, duree):
     """Montée progressive du poids non supervisé, de 0 à 1 sur `duree` époques, puis 1.
-    Même courbe que le Mean Teacher d'Enes (exp(-5 (1 - t)^2), Laine & Aila / Tarvainen) :
+    Même courbe que le Mean Teacher (exp(-5 (1 - t)^2), Laine & Aila / Tarvainen) :
     au début le réseau est mauvais et ses pseudo-labels (presque tous « fond ») le tromperaient."""
     if duree <= 0 or epoque >= duree:
         return 1.0

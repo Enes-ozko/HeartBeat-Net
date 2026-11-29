@@ -61,7 +61,7 @@ class UNet(nn.Module):
 
     - largeur    : multiplie le nombre de filtres de chaque couche (1 = UNet du prof :
                    4 -> 8 -> 16 -> 32 filtres, ~60 k paramètres ; 8 = 32 -> 64 -> 128 -> 256,
-                   comme le UNet d'Enes, ~3,8 M paramètres) ;
+                   comme le UNet de la baseline+, ~3,8 M paramètres) ;
     - padding    : True = padding de 1 dans toutes les convolutions 3x3 : les cartes gardent
                    leur taille, la sortie est alignée pixel à pixel sur l'image (sans padding,
                    les cartes rétrécissent et sont ré-étirées par interpolation) ;

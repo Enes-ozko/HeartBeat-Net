@@ -5,8 +5,8 @@ import random
 import numpy as np
 import torch
 
-from UNet_Base_Enes import UNet
-from classification_Enes import CLASSES, load_groups, find_scans, heart_features, FeatureClassifier
+from UNet_Base import UNet
+from classification_utils import CLASSES, load_groups, find_scans, heart_features, FeatureClassifier
 
 # ---------------- CONFIG ----------------
 UNET_CHECKPOINT = sys.argv[1] if len(sys.argv) > 1 else '../semi-supervised/models/mean_teacher_final/last.pth'

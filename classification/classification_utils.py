@@ -7,7 +7,7 @@ import torchvision.transforms.functional as TF
 from PIL import Image
 from torch.utils.data import Dataset
 
-from utils_Enes import keep_largest_component
+from utils import keep_largest_component
 
 CLASSES = ['NOR', 'MINF', 'DCM', 'HCM', 'RV']
 FEATURES = ['VG ED', 'VG ES', 'VD ED', 'VD ES', 'Myo ED', 'Myo ES', 'FE VG', 'FE VD', 'VD/VG', 'Myo/VG']

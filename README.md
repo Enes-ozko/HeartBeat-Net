@@ -51,18 +51,18 @@ Les hyperparamètres ont été choisis sur la validation avec le Mean Teacher en
 
 ### De la baseline au Mean Teacher
 
-Dernier modèle de chaque méthode, avec post-traitement (sauf la baseline de Nadir, sans post-traitement ; détail et balayage des 6 learning rates dans `resultats/nadir/run_baseline/`). Dice moyen des 10 dernières époques pour comparer les méthodes. ASD = distance moyenne entre les contours, Hausdorff = la pire.
+Dernier modèle de chaque méthode, avec post-traitement (sauf la baseline, sans post-traitement ; détail et balayage des 6 learning rates dans `resultats/ablation/run_baseline/`). Dice moyen des 10 dernières époques pour comparer les méthodes. ASD = distance moyenne entre les contours, Hausdorff = la pire.
 
 | Méthode | Dice moyen (10 dernières ép.) | CE | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Paramètres |
 |---|---|---|---|---|---|---|
-| Baseline (UNet du prof, CE seule, lr 1e-3, 150 ép., Nadir) | 0.634 | 0.051 | 0.656 / 0.592 / 0.827 | 29.1 / 17.3 / 18.4 | 7.06 / 2.75 / 3.13 | 60 664 |
+| Baseline (UNet du prof, CE seule, lr 1e-3, 150 ép.) | 0.634 | 0.051 | 0.656 / 0.592 / 0.827 | 29.1 / 17.3 / 18.4 | 7.06 / 2.75 / 3.13 | 60 664 |
 | Baseline+ (UNet amélioré) | 0.818 | 0.039 | 0.807 / 0.754 / 0.897 | 15.1 / 10.4 / 5.6 | 4.71 / 2.50 / 1.73 | 3 844 388 |
 | Pseudo-labels | 0.778 | 0.061 | 0.767 / 0.696 / 0.853 | 17.7 / 15.4 / 7.5 | 5.50 / 3.81 / 2.69 | 3 844 388 |
 | **Mean Teacher** | **0.854** | **0.027** | **0.841 / 0.786 / 0.926** | **12.3 / 9.8 / 4.1** | **4.06 / 2.26 / 1.24** | 3 844 388 |
 
-### Étude d'ablation de la tâche 1A et FixMatch (Nadir)
+### Étude d'ablation de la tâche 1A et FixMatch
 
-`baseline/mainSegmentationChallenge_Nadir.ipynb` part du UNet du prof et ajoute une seule technique à la fois, avec 3 graines par version (lr 3e-3, 150 époques, Adam, batch 8) :
+`baseline/ablation.ipynb` part du UNet du prof et ajoute une seule technique à la fois, avec 3 graines par version (lr 3e-3, 150 époques, Adam, batch 8) :
 
 | Version | Ce qui change |
 |---|---|
@@ -78,9 +78,9 @@ Dernier modèle de chaque méthode, avec post-traitement (sauf la baseline de Na
 
 Toutes les métriques y sont moyennées sur les 10 dernières époques puis sur les 3 graines (moyenne ± écart-type).
 
-Baseline : `resultats/nadir/run_baseline/` (balayage de 6 learning rates, de 1e-4 à 3e-2 ; 1e-3 retenu avec un Dice moyen de 0.634 sur les 10 dernières époques ; 1e-4 et 3e-4 n'apprennent presque rien en 150 époques).
+Baseline : `resultats/ablation/run_baseline/` (balayage de 6 learning rates, de 1e-4 à 3e-2 ; 1e-3 retenu avec un Dice moyen de 0.634 sur les 10 dernières époques ; 1e-4 et 3e-4 n'apprennent presque rien en 150 époques).
 
-Variantes, résultats de Nadir, un dossier par run Kaggle dans `resultats/nadir/` (tableaux CSV, figures, notebook exécuté `resultat_Nadir.ipynb`) :
+Variantes : un dossier par run Kaggle dans `resultats/ablation/` (tableaux CSV, figures, notebook exécuté `notebook_execute.ipynb`) :
 
 | Variante | Run | lr | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
 |---|---|---|---|---|---|---|---|---|
@@ -95,7 +95,7 @@ Dice par structure (VD / Myo / VG) : V3 0.699 / 0.678 / 0.827 ; V4 0.777 / 0.768
 
 Lecture : le gros gain vient des 8 fois plus de filtres (V3 0.735 → V4 0.815) ; une 2e convolution par niveau fait moins bien (V5 0.783, deux fois plus de paramètres pour 204 images). La V4b retrouve la baseline+ (0.819 contre 0.818 : même architecture, recette proche). FixMatch ne bat pas la V4b en Dice (0.808) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais améliore les contours (Hausdorff et ASD plus bas). Les résultats des versions V1, V1n et V2 ne sont pas dans le dépôt.
 
-### Test sur 50 patients inconnus (Hugo)
+### Test sur 50 patients inconnus
 
 `semi-supervised/performances_mean_teacher_test_ACDC.pdf` : le modèle rendu (`mean_teacher_final/last.pth`) évalué sur les 50 patients du dossier `testing` d'ACDC (patients 101 à 150, ED et ES), jamais vus pendant l'entraînement. Dice calculé par volume 3D, distances en millimètres :
 
@@ -116,32 +116,33 @@ Validation croisée en 5 plis par patient (66 patients) :
 | Encodeur du UNet réentraîné + tête | 17 / 66 = 26 % |
 | **Mesures du cœur par le UNet + ensemble de 10 réseaux** | **56 / 66 = 84.8 %** |
 
-Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie), et ceux de Nadir dans `resultats/nadir/` (un dossier par run).
+Toutes les figures et les tableaux sont dans `resultats/` (courbes, matrices de confusion, exemples de prédictions, mesures par maladie), et ceux de l'étude d'ablation dans `resultats/ablation/` (un dossier par run).
 
 ## Organisation
 
 ```
-baseline/           Tâche 1A
-  mainSegmentationChallenge_Nadir.ipynb   baseline du prof et étude d'ablation V1 à V5, V4b, V4b + FixMatch (Nadir)
-  evaluation_Nadir.py                     CE, Dice, Hausdorff, ASD, moyennes sur les graines, tableaux et figures
-  mainSegmentationChallenge_Enes.ipynb    baseline+ : 32 à 512 filtres, padding, CE + Dice, augmentation, cosinus
-semi-supervised/    Tâche 1B
-  semiSupervised_Enes.ipynb   essai : pseudo-labels
-  meanTeacher_Enes.ipynb      méthode retenue : Mean Teacher (réglage FINAL : entraînement + validation)
-  figures_Enes.ipynb          figures (écrites dans resultats/) et tableau des résultats
-  evaluer_segmentation.py     évaluation ou prédiction en ligne de commande
-  performances_mean_teacher_test_ACDC.pdf   test du modèle rendu sur 50 patients inconnus (Hugo)
-classification/     Tâche 2
-  classificationEncodeur_Enes.ipynb  essai : encodeur du UNet + tête (réglage FREEZE)
-  classification_Enes.ipynb          méthode retenue : mesures du cœur + ensemble de réseaux
-  classification_Enes.py             patients, paires ED/ES, mesures du cœur, modèles
-  groupes.csv                        diagnostic de chaque patient (tiré de MetaData)
-  evaluer_classification.py          évaluation ou prédiction en ligne de commande
-resultats/          figures et tableaux du run final ; resultats/nadir/ : ablation et FixMatch
+baseline/                 Tâche 1A
+  ablation.ipynb                    baseline du prof et étude d'ablation (V1 à V5, V4b, V4b + FixMatch)
+  evaluation_ablation.py            CE, Dice, Hausdorff, ASD, moyennes sur les graines, tableaux, figures
+  baseline_plus.ipynb               baseline+ : 32 à 512 filtres, padding, CE + Dice, augmentation, cosinus
+semi-supervised/          Tâche 1B
+  pseudo_labels.ipynb               essai : pseudo-labels
+  mean_teacher.ipynb                méthode retenue : Mean Teacher (réglage FINAL : entraînement + validation)
+  figures.ipynb                     figures (écrites dans resultats/) et tableau des résultats
+  evaluer_segmentation.py           évaluation ou prédiction en ligne de commande
+  performances_mean_teacher_test_ACDC.pdf   test du modèle rendu sur 50 patients inconnus
+classification/           Tâche 2
+  classification_encodeur.ipynb     essai : encodeur du UNet + tête (réglage FREEZE)
+  classification.ipynb              méthode retenue : mesures du cœur + ensemble de réseaux
+  classification_utils.py           patients, paires ED/ES, mesures du cœur, modèles
+  groupes.csv                       diagnostic de chaque patient (tiré de MetaData)
+  evaluer_classification.py         évaluation ou prédiction en ligne de commande
+resultats/                figures et tableaux du run final
+  ablation/                         baseline, étude d'ablation et FixMatch (un dossier par run)
 ```
 
-Dans chaque dossier, `UNet_Base_*.py` est le réseau, `medicalDataLoader_*.py` le chargement des données et `utils_*.py` les métriques et le post-traitement. Les fichiers `_Enes` sont copiés dans chaque dossier pour que chaque partie soit autonome.
+Dans chaque dossier, `UNet_Base.py` est le réseau, `medicalDataLoader.py` le chargement des données et `utils.py` les métriques et le post-traitement ; ils sont copiés dans chaque dossier pour que chaque partie soit autonome. L'étude d'ablation a ses propres fichiers (`*_ablation.py`), avec un UNet configurable.
 
 ## Réentraîner
 
-Chaque notebook se lance depuis son dossier, dans cet ordre : `baseline/`, `semi-supervised/semiSupervised_Enes`, `semi-supervised/meanTeacher_Enes` (avec `FINAL = False` puis `True`), `semi-supervised/figures_Enes`, puis `classification/`. La classification a besoin de `mean_teacher_final/last.pth`. Le notebook de Nadir a besoin de `medpy` (`pip install medpy` sur Kaggle) ; ses modèles normalisent chaque image (z-score), ils ne se chargent donc pas tels quels dans `evaluer_segmentation.py`.
+Chaque notebook se lance depuis son dossier, dans cet ordre : `baseline/`, `semi-supervised/pseudo_labels`, `semi-supervised/mean_teacher` (avec `FINAL = False` puis `True`), `semi-supervised/figures`, puis `classification/`. La classification a besoin de `mean_teacher_final/last.pth`. Le notebook `ablation.ipynb` a besoin de `medpy` (`pip install medpy` sur Kaggle) ; ses modèles normalisent chaque image (z-score), ils ne se chargent donc pas tels quels dans `evaluer_segmentation.py`.

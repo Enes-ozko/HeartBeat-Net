@@ -3,7 +3,7 @@
 Évaluation du balayage de learning rate et du modèle retenu (projet MTI865, ACDC).
 
 Ce module ne contient que des fonctions : rien ne s'exécute à l'import.
-Il est appelé depuis les dernières cellules de `mainSegmentationChallenge_Nadir.ipynb`.
+Il est appelé depuis les dernières cellules de `ablation.ipynb`.
 
 Choix techniques :
 - pas de pandas (bloqué sur certains postes Windows) : csv / json / numpy uniquement ;
@@ -15,7 +15,7 @@ Choix techniques :
 - les classes sont nommées « classe 1/2/3 » : la correspondance avec VD / myocarde / VG
   reste à vérifier visuellement.
 
-Règle d'évaluation (la même que la branche d'Enes) : on n'utilise PAS la meilleure époque,
+Règle d'évaluation (la même pour toutes les méthodes du projet) : on n'utilise PAS la meilleure époque,
 car la choisir sur la validation puis rapporter son score sur cette même validation donne un
 chiffre optimiste. Pour COMPARER les configurations (lr, baseline / V1…), toutes les
 métriques (Dice, CE, Hausdorff, ASD) sont moyennées sur les N_DERNIERES dernières époques,
@@ -39,8 +39,8 @@ from matplotlib.colors import ListedColormap
 from matplotlib.patches import Patch
 from matplotlib.ticker import MaxNLocator
 
-from UNet_Base_Nadir import UNet
-from utils_Nadir import getTargetSegmentation, dice_per_class
+from UNet_ablation import UNet
+from utils_ablation import getTargetSegmentation, dice_per_class
 
 
 # --------------------------------------------------------------------------------------
@@ -54,7 +54,7 @@ COULEUR_ERREUR = '#d55181'      # magenta : distinct des 3 couleurs de classes
 COULEUR_MOYENNE = '#222222'     # encre foncée pour la courbe « moyenne »
 CMAP_CLASSES = ListedColormap(COULEURS_CLASSES)
 
-# Nombre d'époques finales sur lesquelles on moyenne le Dice de validation (règle d'Enes)
+# Nombre d'époques finales sur lesquelles on moyenne le Dice de validation
 N_DERNIERES = 10
 
 
@@ -178,7 +178,7 @@ def charger_validation(root_dir='./Data/', normaliser=False):
         masques.append(to_tensor(Image.open(os.path.join(dossier_gt, n_gt)).convert('L')))
     images = torch.stack(images)                 # (N, 1, H, W)
     if normaliser == 'ecretage':                 # écrêtage 1-99 % puis z-score (V4b), même code que l'entraînement
-        from medicalDataLoader_Nadir import normaliser_image
+        from medicalDataLoader_ablation import normaliser_image
         images = torch.stack([normaliser_image(im, ecretage=True) for im in images])
     elif normaliser:                             # z-score par image
         m = images.mean(dim=(1, 2, 3), keepdim=True)
