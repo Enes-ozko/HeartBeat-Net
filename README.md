@@ -49,12 +49,13 @@ Les hyperparamètres ont été choisis sur la validation avec le Mean Teacher en
 
 ## Résultats (validation, 74 images)
 
-### Baseline+, pseudo-labels et Mean Teacher (Enes)
+### De la baseline au Mean Teacher
 
-Dernier modèle de chaque méthode, avec post-traitement. Dice moyen des 10 dernières époques pour comparer les méthodes. ASD = distance moyenne entre les contours, Hausdorff = la pire.
+Dernier modèle de chaque méthode, avec post-traitement (sauf la baseline de Nadir, sans post-traitement ; détail et balayage des 6 learning rates dans `resultats/nadir/run_baseline/`). Dice moyen des 10 dernières époques pour comparer les méthodes. ASD = distance moyenne entre les contours, Hausdorff = la pire.
 
 | Méthode | Dice moyen (10 dernières ép.) | CE | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Paramètres |
 |---|---|---|---|---|---|---|
+| Baseline (UNet du prof, CE seule, lr 1e-3, 150 ép., Nadir) | 0.634 | 0.051 | 0.656 / 0.592 / 0.827 | 29.1 / 17.3 / 18.4 | 7.06 / 2.75 / 3.13 | 60 664 |
 | Baseline+ (UNet amélioré) | 0.818 | 0.039 | 0.807 / 0.754 / 0.897 | 15.1 / 10.4 / 5.6 | 4.71 / 2.50 / 1.73 | 3 844 388 |
 | Pseudo-labels | 0.778 | 0.061 | 0.767 / 0.696 / 0.853 | 17.7 / 15.4 / 7.5 | 5.50 / 3.81 / 2.69 | 3 844 388 |
 | **Mean Teacher** | **0.854** | **0.027** | **0.841 / 0.786 / 0.926** | **12.3 / 9.8 / 4.1** | **4.06 / 2.26 / 1.24** | 3 844 388 |
@@ -77,7 +78,9 @@ Dernier modèle de chaque méthode, avec post-traitement. Dice moyen des 10 dern
 
 Toutes les métriques y sont moyennées sur les 10 dernières époques puis sur les 3 graines (moyenne ± écart-type).
 
-Résultats de Nadir, un dossier par run Kaggle dans `resultats/nadir/` (tableaux CSV, figures, notebook exécuté `resultat_Nadir.ipynb`) :
+Baseline : `resultats/nadir/run_baseline/` (balayage de 6 learning rates, de 1e-4 à 3e-2 ; 1e-3 retenu avec un Dice moyen de 0.634 sur les 10 dernières époques ; 1e-4 et 3e-4 n'apprennent presque rien en 150 époques).
+
+Variantes, résultats de Nadir, un dossier par run Kaggle dans `resultats/nadir/` (tableaux CSV, figures, notebook exécuté `resultat_Nadir.ipynb`) :
 
 | Variante | Run | lr | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
 |---|---|---|---|---|---|---|---|---|
@@ -90,7 +93,7 @@ Résultats de Nadir, un dossier par run Kaggle dans `resultats/nadir/` (tableaux
 
 Dice par structure (VD / Myo / VG) : V3 0.699 / 0.678 / 0.827 ; V4 0.777 / 0.768 / 0.901 ; V5 0.746 / 0.734 / 0.870 ; V4 + cosinus 0.806 / 0.772 / 0.914 ; V4b 0.796 / 0.763 / 0.898 ; V4b + FixMatch 0.783 / 0.758 / 0.883.
 
-Lecture : le gros gain vient des 8 fois plus de filtres (V3 0.735 → V4 0.815) ; une 2e convolution par niveau fait moins bien (V5 0.783, deux fois plus de paramètres pour 204 images). La V4b retrouve la baseline+ (0.819 contre 0.818 : même architecture, recette proche). FixMatch ne bat pas la V4b en Dice (0.808) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais améliore les contours (Hausdorff et ASD plus bas). Les résultats de la Baseline et des versions V1, V1n et V2 ne sont pas encore dans le dépôt.
+Lecture : le gros gain vient des 8 fois plus de filtres (V3 0.735 → V4 0.815) ; une 2e convolution par niveau fait moins bien (V5 0.783, deux fois plus de paramètres pour 204 images). La V4b retrouve la baseline+ (0.819 contre 0.818 : même architecture, recette proche). FixMatch ne bat pas la V4b en Dice (0.808) et varie beaucoup d'une graine à l'autre (0.842, 0.763, 0.819), mais améliore les contours (Hausdorff et ASD plus bas). Les résultats des versions V1, V1n et V2 ne sont pas dans le dépôt.
 
 ### Test sur 50 patients inconnus (Hugo)
 
