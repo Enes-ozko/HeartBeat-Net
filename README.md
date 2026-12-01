@@ -15,7 +15,7 @@ Chaque branche reprend la précédente et ajoute une étape. La dernière contie
 | `3-semi-supervise` | les images sans annotation : pseudo-labels, FixMatch, Mean Teacher |
 | `4-classification` | le diagnostic du patient (projet complet) |
 
-Cette branche : **`3-semi-supervise`**.
+Cette branche : **`4-classification`**.
 
 ## Données
 
@@ -164,4 +164,32 @@ semi-supervised/
   evaluer_segmentation.py   évaluation ou prédiction en ligne de commande
   models/                   pseudo_labels, mean_teacher (train seul), mean_teacher_final (modèle rendu)
 resultats/3_semi-supervise/ courbes, Dice par structure, matrices de confusion, exemples, tableau de la tâche 1
+```
+
+## Étape 4 : le diagnostic (`classification/`)
+
+Prédire le groupe du patient : NOR (normal), MINF (infarctus), DCM (cœur dilaté), HCM (cœur épaissi), RV (ventricule droit anormal). Validation croisée en 5 plis sur les 66 patients.
+
+| Méthode | Bien classés | Exactitude | Décision |
+|---|---|---|---|
+| Encodeur du UNet gelé + tête | 18 / 66 | 27 % | rejeté |
+| Encodeur du UNet réentraîné + tête | 17 / 66 | 26 % | rejeté |
+| **Mesures du cœur + ensemble de 10 réseaux** | **56 / 66** | **84,8 %** | **retenu** |
+
+Méthode retenue : le UNet rendu segmente les instants ED et ES de chaque patient, on calcule 10 mesures (volumes du VG, du VD et du myocarde, fractions d'éjection, rapports VD/VG et Myo/VG), puis 10 petits réseaux (10 → 32 → 5) votent. F1 macro 84,9 %, rappel par groupe : NOR 15/15, MINF 10/15, DCM 11/12, HCM 13/16, RV 7/8.
+
+```bash
+cd classification
+python3 evaluer_classification.py ../semi-supervised/models/mean_teacher_final/last.pth models/classifier.pth predict <dossier_des_images>
+```
+
+```
+classification/
+  classification_encodeur.ipynb   essai : encodeur du UNet + tête (gelé ou réentraîné)
+  classification.ipynb            méthode retenue : mesures du cœur + ensemble de réseaux
+  classification_utils.py         patients, mesures du cœur, classifieurs
+  evaluer_classification.py       évaluation ou prédiction en ligne de commande
+  groupes.csv                     diagnostic de chaque patient d'entraînement
+  models/classifier.pth           ensemble de 10 réseaux
+resultats/4_classification/       mesures par maladie, matrices de confusion, tableau de la tâche 2
 ```
