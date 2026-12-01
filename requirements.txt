@@ -4,4 +4,3 @@ numpy
 pillow
 scipy
 matplotlib
-medpy

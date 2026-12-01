@@ -1,8 +1,0 @@
-{
-  "lr": 0.001,
-  "modele": "models/lr_0.001/last_model",
-  "regle": "dernier modèle ; lr choisi sur le Dice moyen des 10 dernières époques",
-  "dice_moyen_dernieres": 0.6341180841128031,
-  "nb_parametres": 60664,
-  "n_epoques": 150
-}
