@@ -15,7 +15,7 @@ Chaque branche reprend la précédente et ajoute une étape. La dernière contie
 | `3-semi-supervise` | les images sans annotation : pseudo-labels, FixMatch, Mean Teacher |
 | `4-classification` | le diagnostic du patient (projet complet) |
 
-Cette branche : **`2-baseline-plus`**.
+Cette branche : **`3-semi-supervise`**.
 
 ## Données
 
@@ -115,4 +115,53 @@ commun/                 code de la baseline+, repris par la suite du projet
   medicalDataLoader.py  chargement des images et augmentation
   utils.py              perte Dice, focal loss, Dice, Hausdorff, ASD, post-traitement, figures
 resultats/2_ablation/   tableaux des variantes (moyenne des 3 graines, par structure), comparaison V3 / V4 / V5
+```
+
+## Étape 3 : utiliser les images sans annotation (`semi-supervised/`)
+
+1 004 images sans annotation : trois méthodes essayées à partir de la recette de la baseline+.
+
+| Méthode | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Décision |
+|---|---|---|---|---|---|
+| Baseline+ (rappel, sans ces images) | 0,818 | 0,807 / 0,754 / 0,897 | 15,1 / 10,4 / 5,6 | 4,71 / 2,50 / 1,73 | |
+| Pseudo-labels | 0,778 | 0,767 / 0,696 / 0,853 | 17,7 / 15,4 / 7,5 | 5,50 / 3,81 / 2,69 | rejeté |
+| FixMatch (V4b + FixMatch, 3 graines) | 0,808 ± 0,033 | 0,783 / 0,758 / 0,883 | 8,93 ± 1,54 (moy.) | 2,41 ± 0,29 (moy.) | rejeté |
+| **Mean Teacher** | **0,854** | **0,841 / 0,786 / 0,926** | **12,3 / 9,8 / 4,1** | **4,06 / 2,26 / 1,24** | **retenu** |
+
+- **Pseudo-labels** : le modèle supervisé annote les images, puis on réentraîne. Il apprend ses propres erreurs (biais de confirmation).
+- **FixMatch** (dans `baseline/ablation.ipynb`) : pseudo-labels sur une vue faible (confiance > 0,95), à retrouver sur une vue forte. Très instable selon la graine (0,842 / 0,763 / 0,819) : 99 % des pixels dépassent 0,95. Avec un professeur EMA et une montée sur 60 époques : 0,608 ± 0,153, pire encore. Piste arrêtée.
+- **Mean Teacher** : un professeur (moyenne exponentielle 0,99 des poids de l'élève) et l'élève voient chacun une version légèrement perturbée de la même image ; l'élève doit donner les mêmes probabilités (MSE, poids 10, montée sur 30 époques). Cible douce : une erreur du professeur pèse peu. Meilleur sur toutes les mesures.
+
+Le modèle rendu (`mean_teacher_final`) suit la même recette, réentraîné sur entraînement + validation (`FINAL = True`). Sur la validation, il donne donc un score trop élevé (Dice 0,947) : il a vu ces images.
+
+### Charger le modèle
+
+```python
+import sys, torch
+sys.path.insert(0, 'commun')
+from UNet_Base import UNet
+
+model = UNet(num_classes=4)
+model.load_state_dict(torch.load('semi-supervised/models/mean_teacher_final/last.pth', map_location='cpu'))
+model.eval()
+```
+
+Entrée : image en niveaux de gris passée par `to_tensor` (valeurs entre 0 et 1), tenseur `(N, 1, H, W)`. Sortie : `(N, 4, H, W)`, classes 0 fond, 1 VD, 2 myocarde, 3 VG (`argmax` sur la dimension 1).
+
+### Tester
+
+```bash
+cd semi-supervised
+python3 evaluer_segmentation.py models/mean_teacher/last.pth eval
+python3 evaluer_segmentation.py models/mean_teacher_final/last.pth predict <dossier_des_images>
+```
+
+```
+semi-supervised/
+  pseudo_labels.ipynb       essai : pseudo-labels
+  mean_teacher.ipynb        méthode retenue (FINAL = True : entraînement + validation)
+  figures.ipynb             figures (écrites dans resultats/3_semi-supervise/) et tableau des résultats
+  evaluer_segmentation.py   évaluation ou prédiction en ligne de commande
+  models/                   pseudo_labels, mean_teacher (train seul), mean_teacher_final (modèle rendu)
+resultats/3_semi-supervise/ courbes, Dice par structure, matrices de confusion, exemples, tableau de la tâche 1
 ```
