@@ -1,140 +1,69 @@
 # HeartBeat-Net
 
-Projet MTI865 (challenge ACDC) : segmentation semi-supervisée d'IRM cardiaques, puis diagnostic automatique.
+Segmentation d'IRM cardiaques avec peu d'annotations, puis diagnostic du patient à partir de la segmentation.
+Projet de MTI865 (Apprentissage profond pour la vision par ordinateur, ÉTS), sur les données du challenge ACDC.
 
 **Équipe** : Enes Ozkosar, Nadir Haloui, Hugo Munaretto
 
-## Les branches du projet
+![Exemples de prédictions du modèle retenu](resultats/3_semi-supervise/07_tache1_exemples_predictions_mean_teacher.png)
 
-Chaque branche reprend la précédente et ajoute une étape. La dernière contient tout le projet.
+*Validation : l'image, le vrai masque, la prédiction du Mean Teacher. En jaune le ventricule gauche (VG), en vert le myocarde (Myo), en bleu le ventricule droit (VD).*
 
-| Branche | Contenu |
-|---|---|
-| `1-baseline` | le UNet de départ et le choix du learning rate |
-| `2-baseline-plus` | l'étude d'ablation (un bloc à la fois) et notre UNet amélioré, la baseline+ |
-| `3-semi-supervise` | les images sans annotation : pseudo-labels, FixMatch, Mean Teacher |
-| `4-classification` | le diagnostic du patient (projet complet) |
+## Résultats
 
-Cette branche : **`4-classification`**.
+**Tâche 1, segmentation** (74 images de validation) :
 
-## Données
+| Modèle | Dice moyen (10 dern. époques) | Dice VD / Myo / VG | Hausdorff VD / Myo / VG (px) | ASD VD / Myo / VG (px) |
+|---|---|---|---|---|
+| Baseline (UNet de départ) | 0,634 | 0,656 / 0,592 / 0,827 | 29,1 / 17,3 / 18,4 | 7,06 / 2,75 / 3,13 |
+| Baseline+ (notre UNet) | 0,818 | 0,807 / 0,754 / 0,897 | 15,1 / 10,4 / 5,6 | 4,71 / 2,50 / 1,73 |
+| **Mean Teacher (retenu)** | **0,854** | **0,841 / 0,786 / 0,926** | **12,3 / 9,8 / 4,1** | **4,06 / 2,26 / 1,24** |
 
-Le dossier `Data/` du challenge (avec `train/Img`, `train/GT`, `train/Img-Unlabeled`, `val/Img`, `val/GT`) se place à côté du dossier `HeartBeat-Net/`. Sur Kaggle, le chemin du dataset est trouvé tout seul.
+Les scores par structure sont ceux du dernier modèle. Hausdorff = pire écart entre le contour prédit et le vrai, ASD = écart moyen. Plus bas = mieux.
 
-- 204 images annotées et 1 004 images sans annotation pour l'entraînement ;
-- 74 images annotées pour la validation ;
-- 4 classes par pixel : fond, ventricule droit (VD), myocarde (Myo), ventricule gauche (VG).
+**Tâche 2, diagnostic** (66 patients, validation croisée en 5 plis) : **56 / 66 bien classés, soit 84,8 %** (F1 macro 84,9 %).
+
+## Démarrage rapide
 
 ```bash
+git clone https://github.com/Enes-ozko/HeartBeat-Net.git
+cd HeartBeat-Net
 pip install -r requirements.txt
 ```
 
-**Règle d'évaluation (tout le projet)** : on garde toujours le **dernier** modèle (jamais la meilleure époque choisie sur la validation) et on compare les méthodes sur le Dice moyen des **10 dernières époques**. Hausdorff = pire écart entre les contours, ASD = écart moyen (en pixels, plus bas = mieux).
-
-## Étape 1 : la baseline (`baseline/`)
-
-Le UNet de départ fourni pour le projet : 60 664 paramètres, entropie croisée seule, sans augmentation, Adam, batch 8, 150 époques. On l'entraîne avec 6 learning rates (de 1e-4 à 3e-2), même graine, pour choisir le meilleur.
-
-| Learning rate | Dice moyen (10 dernières ép.) | CE de validation |
-|---|---|---|
-| 1e-4 | 0,000 | 0,450 |
-| 3e-4 | 0,109 | 0,090 |
-| **1e-3** | **0,634** | **0,051** |
-| 3e-3 | 0,629 | 0,088 |
-| 1e-2 | 0,620 | 0,080 |
-| 3e-2 | 0,628 | 0,063 |
-
-Retenu : **lr 1e-3, Dice 0,634**. Dernier modèle : Dice VD 0,656 / Myo 0,592 / VG 0,827, Hausdorff 29,1 / 17,3 / 18,4 px, ASD 7,06 / 2,75 / 3,13 px. Avec 1e-4 et 3e-4, le réseau n'apprend presque rien en 150 époques.
+Le dossier `Data/` du challenge se place **à côté** du dossier `HeartBeat-Net/` :
 
 ```
-baseline/
-  baseline.ipynb        entraînement des 6 learning rates, évaluation, figures
-  unet.py               le UNet de départ
-  dataset.py            chargement des images
-  tools.py              Dice, conversion des masques, outils d'entraînement
-  evaluation.py         CE, Dice, Hausdorff, ASD, tableaux et figures
-  progress_bar.py       barre de progression
-resultats/1_baseline/   tableau des 6 learning rates, courbes, exemples de prédictions
+Data/
+  train/Img  train/GT  train/Img-Unlabeled
+  val/Img    val/GT
+HeartBeat-Net/
 ```
 
-Lancer : ouvrir `baseline/baseline.ipynb` depuis le dossier `baseline/` et exécuter toutes les cellules (GPU conseillé). Les modèles vont dans `baseline/models/`, les figures dans `baseline/Results/`.
+Les données : 204 images annotées et 1 004 non annotées pour l'entraînement, 74 images annotées pour la validation. Chaque pixel a l'une de 4 classes : fond, VD, Myo, VG.
 
-## Étape 2 : améliorer le UNet (`baseline/`)
+### Tester la segmentation
 
-### Étude d'ablation (`baseline/ablation.ipynb`)
-
-On part de la baseline et on ajoute **un seul bloc à la fois**, avec 3 graines par version (moyenne ± écart-type), pour mesurer ce que chaque bloc apporte.
-
-| Version | Ce qu'on ajoute | Pourquoi | Décision |
-|---|---|---|---|
-| V1 | augmentation (rotation, zoom, translation, luminosité, contraste ; sans retournement) | seulement 204 images annotées | retenu |
-| V1n | normalisation de chaque image (z-score) | la luminosité moyenne varie de 12 à 65 selon l'IRM | retenu (+0,07 de Dice) |
-| V2 | perte CE + Dice | 97 % des pixels sont du fond : avec la CE seule, le réseau reste bloqué sur « tout fond » | retenu |
-| V3 | padding | sans padding, les cartes rétrécissent puis sont ré-étirées : contours flous | retenu |
-| V4 | 8 fois plus de filtres (3,8 M paramètres) | le Dice plafonnait sans surapprendre : pas assez de capacité | retenu |
-| V5 | 2 convolutions par niveau | voir plus large à chaque résolution | rejeté |
-| V4b | V4 + scheduler cosinus, lr 1e-3, écrêtage des intensités | le dernier modèle oscillait d'une époque à l'autre | retenu (écrêtage sans effet) |
-
-| Variante | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
-|---|---|---|---|---|---|---|
-| V3 (+ padding) | 3 | 0,735 ± 0,018 | 0,079 ± 0,012 | 15,05 ± 2,58 | 4,23 ± 0,30 | 60 664 |
-| V4 (+ filtres ×8) | 3 | 0,815 ± 0,003 | 0,056 ± 0,002 | 9,87 ± 0,18 | 2,83 ± 0,12 | 3 844 388 |
-| V5 (+ 2 conv par niveau) | 3 | 0,783 ± 0,025 | 0,080 ± 0,015 | 11,23 ± 1,72 | 2,86 ± 0,29 | 7 765 508 |
-| V4 + cosinus, lr 1e-3 (sans écrêtage) | 1 | 0,831 | 0,043 | 10,97 | 3,18 | 3 844 388 |
-| V4b (+ cosinus, lr 1e-3, écrêtage) | 3 | 0,819 ± 0,008 | 0,045 ± 0,003 | 9,93 ± 0,53 | 2,82 ± 0,29 | 3 844 388 |
-
-Le plus gros gain vient des 8 fois plus de filtres (0,735 → 0,815). Les scores de V1, V1n et V2 ne sont pas dans les résultats sauvegardés (seul le gain de la normalisation, +0,07 sur 3 graines, a été noté).
-
-### Baseline+ (`baseline/baseline_plus.ipynb`)
-
-Notre UNet amélioré, avec la recette retenue par l'ablation : 32 → 512 filtres, padding, perte CE + Dice, augmentation sans retournement, Adam 1e-3 avec scheduler cosinus, 100 époques, puis un post-traitement qui garde la plus grosse tache de chaque structure.
-
-| | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Paramètres |
-|---|---|---|---|---|---|
-| Baseline+ | 0,818 | 0,807 / 0,754 / 0,897 | 15,1 / 10,4 / 5,6 | 4,71 / 2,50 / 1,73 | 3 844 388 |
-
-Autres essais contre le déséquilibre des classes, en option dans le notebook (`DOUBLE_CONV`, `WEIGHTED_CE`, `FOCAL`, tous à `False` par défaut). Même run, référence 0,825 :
-
-| Essai | Dice moyen | Décision |
-|---|---|---|
-| Deux convolutions par niveau | 0,749 | rejeté |
-| Deux convolutions + CE pondérée | 0,794 | rejeté |
-| CE pondérée par classe | 0,805 | rejeté |
-| Focal loss (gamma 2) | 0,818 | rejeté |
-
-```
-baseline/
-  baseline.ipynb        étape 1 : les 6 learning rates
-  ablation.ipynb        toutes les variantes ; A_LANCER choisit celles à entraîner
-  baseline_plus.ipynb   entraînement et évaluation de la baseline+
-  unet.py               UNet configurable (largeur, padding, double convolution)
-  dataset.py, tools.py, evaluation.py, progress_bar.py
-  models/final_dice/    dernier modèle de la baseline+ (last.pth) et historique
-commun/                 code de la baseline+, repris par la suite du projet
-  UNet_Base.py          UNet 32 → 512 filtres (option double convolution)
-  medicalDataLoader.py  chargement des images et augmentation
-  utils.py              perte Dice, focal loss, Dice, Hausdorff, ASD, post-traitement, figures
-resultats/2_ablation/   tableaux des variantes (moyenne des 3 graines, par structure), comparaison V3 / V4 / V5
+```bash
+cd semi-supervised
+python3 evaluer_segmentation.py models/mean_teacher/last.pth eval
+python3 evaluer_segmentation.py models/mean_teacher_final/last.pth predict <dossier_des_images>
 ```
 
-## Étape 3 : utiliser les images sans annotation (`semi-supervised/`)
+- `eval` calcule Dice, Hausdorff et ASD sur la validation. Avec `models/mean_teacher` (entraîné sur l'entraînement seul), on retrouve 0,841 / 0,786 / 0,926.
+- `predict` segmente un dossier d'images et écrit les masques dans `predictions_test/` (0 fond, 85 VD, 170 Myo, 255 VG).
+- `models/mean_teacher_final` est le modèle rendu : même recette, réentraîné sur entraînement + validation. Sur la validation, il a donc vu les images, et son score (0,947) ne compte pas.
 
-1 004 images sans annotation : trois méthodes essayées à partir de la recette de la baseline+.
+### Tester le diagnostic
 
-| Méthode | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Décision |
-|---|---|---|---|---|---|
-| Baseline+ (rappel, sans ces images) | 0,818 | 0,807 / 0,754 / 0,897 | 15,1 / 10,4 / 5,6 | 4,71 / 2,50 / 1,73 | |
-| Pseudo-labels | 0,778 | 0,767 / 0,696 / 0,853 | 17,7 / 15,4 / 7,5 | 5,50 / 3,81 / 2,69 | rejeté |
-| FixMatch (V4b + FixMatch, 3 graines) | 0,808 ± 0,033 | 0,783 / 0,758 / 0,883 | 8,93 ± 1,54 (moy.) | 2,41 ± 0,29 (moy.) | rejeté |
-| **Mean Teacher** | **0,854** | **0,841 / 0,786 / 0,926** | **12,3 / 9,8 / 4,1** | **4,06 / 2,26 / 1,24** | **retenu** |
+```bash
+cd classification
+python3 evaluer_classification.py ../semi-supervised/models/mean_teacher_final/last.pth models/classifier.pth predict <dossier_des_images>
+```
 
-- **Pseudo-labels** : le modèle supervisé annote les images, puis on réentraîne. Il apprend ses propres erreurs (biais de confirmation).
-- **FixMatch** (dans `baseline/ablation.ipynb`) : pseudo-labels sur une vue faible (confiance > 0,95), à retrouver sur une vue forte. Très instable selon la graine (0,842 / 0,763 / 0,819) : 99 % des pixels dépassent 0,95. Avec un professeur EMA et une montée sur 60 époques : 0,608 ± 0,153, pire encore. Piste arrêtée.
-- **Mean Teacher** : un professeur (moyenne exponentielle 0,99 des poids de l'élève) et l'élève voient chacun une version légèrement perturbée de la même image ; l'élève doit donner les mêmes probabilités (MSE, poids 10, montée sur 30 époques). Cible douce : une erreur du professeur pèse peu. Meilleur sur toutes les mesures.
+Les images doivent être nommées `patientXXX_YY_ZZ.png`. Le diagnostic de chaque patient est écrit dans `predictions_diagnostic.csv`. Sans argument, le script évalue les 66 patients d'entraînement. Le classifieur rendu les a tous vus, donc le score honnête est celui de la validation croisée (84,8 %, dans `classification.ipynb`).
 
-Le modèle rendu (`mean_teacher_final`) suit la même recette, réentraîné sur entraînement + validation (`FINAL = True`). Sur la validation, il donne donc un score trop élevé (Dice 0,947) : il a vu ces images.
-
-### Charger le modèle
+### Charger le modèle dans Python
 
 ```python
 import sys, torch
@@ -146,50 +75,125 @@ model.load_state_dict(torch.load('semi-supervised/models/mean_teacher_final/last
 model.eval()
 ```
 
-Entrée : image en niveaux de gris passée par `to_tensor` (valeurs entre 0 et 1), tenseur `(N, 1, H, W)`. Sortie : `(N, 4, H, W)`, classes 0 fond, 1 VD, 2 myocarde, 3 VG (`argmax` sur la dimension 1).
+Entrée : image en niveaux de gris entre 0 et 1, tenseur `(N, 1, H, W)`. Sortie : `(N, 4, H, W)`, puis `argmax` sur la dimension 1 (0 fond, 1 VD, 2 Myo, 3 VG).
 
-### Tester
-
-```bash
-cd semi-supervised
-python3 evaluer_segmentation.py models/mean_teacher/last.pth eval
-python3 evaluer_segmentation.py models/mean_teacher_final/last.pth predict <dossier_des_images>
-```
+## Organisation du dépôt
 
 ```
-semi-supervised/
-  pseudo_labels.ipynb       essai : pseudo-labels
-  mean_teacher.ipynb        méthode retenue (FINAL = True : entraînement + validation)
-  figures.ipynb             figures (écrites dans resultats/3_semi-supervise/) et tableau des résultats
-  evaluer_segmentation.py   évaluation ou prédiction en ligne de commande
-  models/                   pseudo_labels, mean_teacher (train seul), mean_teacher_final (modèle rendu)
-resultats/3_semi-supervise/ courbes, Dice par structure, matrices de confusion, exemples, tableau de la tâche 1
+baseline/              étapes 1 et 2
+  baseline.ipynb         UNet de départ, choix du learning rate
+  ablation.ipynb         ajout des blocs un par un (et FixMatch)
+  baseline_plus.ipynb    notre UNet amélioré
+  unet.py, dataset.py, tools.py, evaluation.py, progress_bar.py
+  models/final_dice/     modèle de la baseline+
+commun/                code de la baseline+, repris par la suite
+  UNet_Base.py           UNet 32 → 512 filtres
+  medicalDataLoader.py   chargement des images, augmentation
+  utils.py               pertes, Dice, Hausdorff, ASD, post-traitement, figures
+semi-supervised/       étape 3
+  pseudo_labels.ipynb    essai : pseudo-labels
+  mean_teacher.ipynb     méthode retenue
+  figures.ipynb          figures et tableau de la tâche 1
+  evaluer_segmentation.py
+  models/                pseudo_labels, mean_teacher, mean_teacher_final (modèle rendu)
+classification/        étape 4
+  classification_encodeur.ipynb   essai : encodeur du UNet + tête
+  classification.ipynb            méthode retenue : mesures du cœur + 10 réseaux
+  classification_utils.py, evaluer_classification.py
+  groupes.csv                     diagnostic de chaque patient d'entraînement
+  models/classifier.pth
+resultats/             tableaux et figures, un dossier par étape
 ```
 
-## Étape 4 : le diagnostic (`classification/`)
+Chaque étape a aussi sa branche, et chaque branche reprend la précédente :
 
-Prédire le groupe du patient : NOR (normal), MINF (infarctus), DCM (cœur dilaté), HCM (cœur épaissi), RV (ventricule droit anormal). Validation croisée en 5 plis sur les 66 patients.
+| Branche | Contenu |
+|---|---|
+| `1-baseline` | le UNet de départ et le choix du learning rate |
+| `2-baseline-plus` | l'étude d'ablation et la baseline+ |
+| `3-semi-supervise` | pseudo-labels, FixMatch, Mean Teacher |
+| `4-classification` | le diagnostic (projet complet, comme `main`) |
+
+## Le parcours
+
+**Règle d'évaluation, la même partout** : on garde toujours le **dernier** modèle, jamais la meilleure époque choisie sur la validation. On compare les méthodes sur le Dice moyen des **10 dernières époques**.
+
+### 1. La baseline
+
+On part du UNet fourni pour le projet : 60 664 paramètres, entropie croisée seule, sans augmentation, Adam, batch 8, 150 époques. On l'entraîne avec 6 learning rates, avec la même graine.
+
+| Learning rate | 1e-4 | 3e-4 | **1e-3** | 3e-3 | 1e-2 | 3e-2 |
+|---|---|---|---|---|---|---|
+| Dice moyen | 0,000 | 0,109 | **0,634** | 0,629 | 0,620 | 0,628 |
+
+![Balayage du learning rate](resultats/1_baseline/fig_lr_sweep.png)
+
+Retenu : **lr 1e-3, Dice 0,634**. Avec 1e-4 et 3e-4, le réseau n'apprend presque rien en 150 époques.
+
+### 2. Améliorer le UNet
+
+**Étude d'ablation** : on ajoute **un seul bloc à la fois**, avec 3 graines par version, pour mesurer ce que chaque bloc apporte.
+
+| Version | Ce qu'on ajoute | Pourquoi | Décision |
+|---|---|---|---|
+| V1 | augmentation (rotation, zoom, translation, luminosité, contraste) | seulement 204 images annotées | retenu |
+| V1n | normalisation de chaque image | la luminosité moyenne va de 12 à 65 selon l'IRM | retenu (+0,07 de Dice) |
+| V2 | perte CE + Dice | 97 % des pixels sont du fond : avec la CE seule, le réseau prédit « tout fond » | retenu |
+| V3 | padding | sans padding, les cartes rétrécissent puis sont ré-étirées : contours flous | retenu |
+| V4 | 8 fois plus de filtres (3,8 M paramètres) | le Dice plafonnait sans surapprendre | retenu |
+| V5 | 2 convolutions par niveau | voir plus large à chaque résolution | rejeté |
+| V4b | scheduler cosinus, lr 1e-3, écrêtage des intensités | le dernier modèle oscillait d'une époque à l'autre | retenu |
+
+| Variante (3 graines) | Dice moyen | Hausdorff (px) | ASD (px) | Paramètres |
+|---|---|---|---|---|
+| V3 (+ padding) | 0,735 ± 0,018 | 15,05 ± 2,58 | 4,23 ± 0,30 | 60 664 |
+| V4 (+ filtres ×8) | 0,815 ± 0,003 | 9,87 ± 0,18 | 2,83 ± 0,12 | 3 844 388 |
+| V5 (+ 2 conv par niveau) | 0,783 ± 0,025 | 11,23 ± 1,72 | 2,86 ± 0,29 | 7 765 508 |
+| V4b (+ cosinus, lr 1e-3, écrêtage) | 0,819 ± 0,008 | 9,93 ± 0,53 | 2,82 ± 0,29 | 3 844 388 |
+
+Le plus gros gain vient des filtres en plus (0,735 → 0,815).
+
+**Baseline+** : notre UNet avec ce qui a été retenu. Il a 32 → 512 filtres, du padding, la perte CE + Dice, l'augmentation, Adam 1e-3 avec scheduler cosinus et 100 époques. Un post-traitement garde ensuite la plus grosse tache de chaque structure. Résultat : **Dice 0,818**.
+
+D'autres essais contre le déséquilibre des classes sont restés en option dans `baseline_plus.ipynb` (`DOUBLE_CONV`, `WEIGHTED_CE`, `FOCAL`). Comparés à une référence à 0,825 dans le même run, ils sont tous rejetés : double convolution 0,749, CE pondérée 0,805, focal loss 0,818.
+
+### 3. Utiliser les images sans annotation
+
+On a 1 004 images sans masque. On a essayé trois méthodes, toutes à partir de la recette de la baseline+.
+
+| Méthode | Dice moyen | Dice VD / Myo / VG | Décision |
+|---|---|---|---|
+| Baseline+ (rappel, sans ces images) | 0,818 | 0,807 / 0,754 / 0,897 | |
+| Pseudo-labels | 0,778 | 0,767 / 0,696 / 0,853 | rejeté |
+| FixMatch (3 graines) | 0,808 ± 0,033 | 0,783 / 0,758 / 0,883 | rejeté |
+| **Mean Teacher** | **0,854** | **0,841 / 0,786 / 0,926** | **retenu** |
+
+- **Pseudo-labels** : le modèle supervisé annote les images, puis on réentraîne. Il réapprend ses propres erreurs.
+- **FixMatch** : on prédit sur une version peu modifiée de l'image et on garde les pixels sûrs à plus de 0,95. Le réseau doit retrouver ces pseudo-labels sur une version très modifiée. Les résultats sont très instables d'une graine à l'autre (0,842 / 0,763 / 0,819), parce que 99 % des pixels dépassent 0,95. Avec un professeur EMA, c'est encore pire (0,608).
+- **Mean Teacher** : un professeur, dont les poids sont une moyenne mobile (0,99) de ceux de l'élève, et l'élève voient chacun une version perturbée de la même image. L'élève doit donner les mêmes probabilités. La cible est douce, donc une erreur du professeur pèse peu. C'est la meilleure méthode sur toutes les mesures.
+
+![Courbes de validation des trois méthodes](resultats/3_semi-supervise/01_tache1_courbes_Dice_Hausdorff_3_methodes.png)
+
+### 4. Le diagnostic
+
+On prédit le groupe du patient : NOR (normal), MINF (infarctus), DCM (cœur dilaté), HCM (paroi épaissie) ou RV (ventricule droit anormal).
 
 | Méthode | Bien classés | Exactitude | Décision |
 |---|---|---|---|
 | Encodeur du UNet gelé + tête | 18 / 66 | 27 % | rejeté |
 | Encodeur du UNet réentraîné + tête | 17 / 66 | 26 % | rejeté |
-| **Mesures du cœur + ensemble de 10 réseaux** | **56 / 66** | **84,8 %** | **retenu** |
+| **Mesures du cœur + 10 réseaux** | **56 / 66** | **84,8 %** | **retenu** |
 
-Méthode retenue : le UNet rendu segmente les instants ED et ES de chaque patient, on calcule 10 mesures (volumes du VG, du VD et du myocarde, fractions d'éjection, rapports VD/VG et Myo/VG), puis 10 petits réseaux (10 → 32 → 5) votent. F1 macro 84,9 %, rappel par groupe : NOR 15/15, MINF 10/15, DCM 11/12, HCM 13/16, RV 7/8.
+Le UNet rendu segmente chaque patient à deux instants : fin de remplissage (ED) et fin de contraction (ES). On en tire 10 mesures : volumes du VG, du VD et du myocarde, fractions d'éjection, rapports VD/VG et Myo/VG. Ensuite, 10 petits réseaux (10 → 32 → 5) votent. Les patients normaux sont tous reconnus. Les erreurs viennent surtout des infarctus et des parois épaissies.
 
-```bash
-cd classification
-python3 evaluer_classification.py ../semi-supervised/models/mean_teacher_final/last.pth models/classifier.pth predict <dossier_des_images>
-```
+<img src="resultats/4_classification/11_tache2_matrice_confusion_methode_retenue.png" width="380" alt="Matrice de confusion du diagnostic">
 
-```
-classification/
-  classification_encodeur.ipynb   essai : encodeur du UNet + tête (gelé ou réentraîné)
-  classification.ipynb            méthode retenue : mesures du cœur + ensemble de réseaux
-  classification_utils.py         patients, mesures du cœur, classifieurs
-  evaluer_classification.py       évaluation ou prédiction en ligne de commande
-  groupes.csv                     diagnostic de chaque patient d'entraînement
-  models/classifier.pth           ensemble de 10 réseaux
-resultats/4_classification/       mesures par maladie, matrices de confusion, tableau de la tâche 2
-```
+## Refaire les entraînements
+
+Ouvrir chaque notebook depuis son dossier et tout exécuter, dans l'ordre des étapes :
+
+1. `baseline/baseline_plus.ipynb` ;
+2. `semi-supervised/mean_teacher.ipynb` (`FINAL = True` pour entraîner sur entraînement + validation) ;
+3. `classification/classification.ipynb`.
+
+Les pseudo-labels partent du modèle de la baseline+, et le diagnostic part du Mean Teacher rendu. Nos entraînements ont tourné sur GPU (Kaggle). Sur Kaggle, les notebooks trouvent les données tout seuls.
