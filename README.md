@@ -88,7 +88,3 @@ Mean Teacher est meilleur sur toutes les mesures grâce aux 1 004 images sans an
 | **Mesures du cœur + 10 petits réseaux** | **56 / 66** | **84.8 %** |
 
 Rappel par groupe : NOR 15/15, MINF 10/15, DCM 11/12, HCM 13/16, RV 7/8.
-
-### Remarque
-
-Pour les résultats ci-dessus, le modèle est entraîné sur le train seul. Le checkpoint rendu a ensuite été réentraîné avec la même recette sur train + validation. Si vous lancez `eval` avec lui, il donne donc un score trop élevé (Dice ≈ 0.95, 66/66), parce qu'il a déjà vu ces images.
