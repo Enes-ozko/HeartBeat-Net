@@ -15,7 +15,7 @@ Chaque branche reprend la précédente et ajoute une étape. La dernière contie
 | `3-semi-supervise` | les images sans annotation : pseudo-labels, FixMatch, Mean Teacher |
 | `4-classification` | le diagnostic du patient (projet complet) |
 
-Cette branche : **`1-baseline`**.
+Cette branche : **`2-baseline-plus`**.
 
 ## Données
 
@@ -58,3 +58,61 @@ resultats/1_baseline/   tableau des 6 learning rates, courbes, exemples de préd
 ```
 
 Lancer : ouvrir `baseline/baseline.ipynb` depuis le dossier `baseline/` et exécuter toutes les cellules (GPU conseillé). Les modèles vont dans `baseline/models/`, les figures dans `baseline/Results/`.
+
+## Étape 2 : améliorer le UNet (`baseline/`)
+
+### Étude d'ablation (`baseline/ablation.ipynb`)
+
+On part de la baseline et on ajoute **un seul bloc à la fois**, avec 3 graines par version (moyenne ± écart-type), pour mesurer ce que chaque bloc apporte.
+
+| Version | Ce qu'on ajoute | Pourquoi | Décision |
+|---|---|---|---|
+| V1 | augmentation (rotation, zoom, translation, luminosité, contraste ; sans retournement) | seulement 204 images annotées | retenu |
+| V1n | normalisation de chaque image (z-score) | la luminosité moyenne varie de 12 à 65 selon l'IRM | retenu (+0,07 de Dice) |
+| V2 | perte CE + Dice | 97 % des pixels sont du fond : avec la CE seule, le réseau reste bloqué sur « tout fond » | retenu |
+| V3 | padding | sans padding, les cartes rétrécissent puis sont ré-étirées : contours flous | retenu |
+| V4 | 8 fois plus de filtres (3,8 M paramètres) | le Dice plafonnait sans surapprendre : pas assez de capacité | retenu |
+| V5 | 2 convolutions par niveau | voir plus large à chaque résolution | rejeté |
+| V4b | V4 + scheduler cosinus, lr 1e-3, écrêtage des intensités | le dernier modèle oscillait d'une époque à l'autre | retenu (écrêtage sans effet) |
+
+| Variante | Graines | Dice moyen | CE | Hausdorff (px) | ASD (px) | Paramètres |
+|---|---|---|---|---|---|---|
+| V3 (+ padding) | 3 | 0,735 ± 0,018 | 0,079 ± 0,012 | 15,05 ± 2,58 | 4,23 ± 0,30 | 60 664 |
+| V4 (+ filtres ×8) | 3 | 0,815 ± 0,003 | 0,056 ± 0,002 | 9,87 ± 0,18 | 2,83 ± 0,12 | 3 844 388 |
+| V5 (+ 2 conv par niveau) | 3 | 0,783 ± 0,025 | 0,080 ± 0,015 | 11,23 ± 1,72 | 2,86 ± 0,29 | 7 765 508 |
+| V4 + cosinus, lr 1e-3 (sans écrêtage) | 1 | 0,831 | 0,043 | 10,97 | 3,18 | 3 844 388 |
+| V4b (+ cosinus, lr 1e-3, écrêtage) | 3 | 0,819 ± 0,008 | 0,045 ± 0,003 | 9,93 ± 0,53 | 2,82 ± 0,29 | 3 844 388 |
+
+Le plus gros gain vient des 8 fois plus de filtres (0,735 → 0,815). Les scores de V1, V1n et V2 ne sont pas dans les résultats sauvegardés (seul le gain de la normalisation, +0,07 sur 3 graines, a été noté).
+
+### Baseline+ (`baseline/baseline_plus.ipynb`)
+
+Notre UNet amélioré, avec la recette retenue par l'ablation : 32 → 512 filtres, padding, perte CE + Dice, augmentation sans retournement, Adam 1e-3 avec scheduler cosinus, 100 époques, puis un post-traitement qui garde la plus grosse tache de chaque structure.
+
+| | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) | ASD (px) | Paramètres |
+|---|---|---|---|---|---|
+| Baseline+ | 0,818 | 0,807 / 0,754 / 0,897 | 15,1 / 10,4 / 5,6 | 4,71 / 2,50 / 1,73 | 3 844 388 |
+
+Autres essais contre le déséquilibre des classes, en option dans le notebook (`DOUBLE_CONV`, `WEIGHTED_CE`, `FOCAL`, tous à `False` par défaut). Même run, référence 0,825 :
+
+| Essai | Dice moyen | Décision |
+|---|---|---|
+| Deux convolutions par niveau | 0,749 | rejeté |
+| Deux convolutions + CE pondérée | 0,794 | rejeté |
+| CE pondérée par classe | 0,805 | rejeté |
+| Focal loss (gamma 2) | 0,818 | rejeté |
+
+```
+baseline/
+  baseline.ipynb        étape 1 : les 6 learning rates
+  ablation.ipynb        toutes les variantes ; A_LANCER choisit celles à entraîner
+  baseline_plus.ipynb   entraînement et évaluation de la baseline+
+  unet.py               UNet configurable (largeur, padding, double convolution)
+  dataset.py, tools.py, evaluation.py, progress_bar.py
+  models/final_dice/    dernier modèle de la baseline+ (last.pth) et historique
+commun/                 code de la baseline+, repris par la suite du projet
+  UNet_Base.py          UNet 32 → 512 filtres (option double convolution)
+  medicalDataLoader.py  chargement des images et augmentation
+  utils.py              perte Dice, focal loss, Dice, Hausdorff, ASD, post-traitement, figures
+resultats/2_ablation/   tableaux des variantes (moyenne des 3 graines, par structure), comparaison V3 / V4 / V5
+```
