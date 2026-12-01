@@ -2,6 +2,8 @@
 
 Projet MTI865 (challenge ACDC).
 
+**Équipe** : Enes Ozkosar, Nadir Haloui, Hugo Munaretto
+
 - **Tâche 1 (segmentation)** : on segmente le ventricule droit (VD), le myocarde (Myo) et le ventricule gauche (VG). On utilise un UNet entraîné en semi-supervisé avec **Mean Teacher**.
 - **Tâche 2 (diagnostic)** : on prédit le groupe du patient (NOR, MINF, DCM, HCM, RV). Le UNet de la tâche 1 mesure le cœur, puis un petit réseau donne le diagnostic.
 
