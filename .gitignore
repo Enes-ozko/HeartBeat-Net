@@ -4,3 +4,6 @@ Results/
 __pycache__/
 .ipynb_checkpoints/
 .DS_Store
+predictions/
+predictions_test/
+predictions_diagnostic.csv
