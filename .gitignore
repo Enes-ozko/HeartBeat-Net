@@ -1,0 +1,5 @@
+__pycache__/
+.DS_Store
+*/predictions_test/
+classification/predictions_diagnostic.csv
+notebooks_entrainement/models/
