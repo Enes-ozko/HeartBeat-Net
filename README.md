@@ -74,19 +74,23 @@ Les images doivent s'appeler `patientXXX_YY_ZZ.png`, avec les instants ED et ES 
 
 ### Segmentation (validation, 74 images)
 
-| Méthode | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) VD / Myo / VG | ASD (px) VD / Myo / VG |
-|---|---|---|---|---|
-| Supervisé seul (baseline+) | 0.818 | 0.807 / 0.754 / 0.897 | 15.1 / 10.4 / 5.6 | 4.71 / 2.50 / 1.73 |
-| **Mean Teacher** | **0.854** | **0.841 / 0.786 / 0.926** | **12.3 / 9.8 / 4.1** | **4.06 / 2.26 / 1.24** |
+| Modèle | Entraîné sur | Dice moyen | Dice VD / Myo / VG | Hausdorff (px) VD / Myo / VG | ASD (px) VD / Myo / VG |
+|---|---|---|---|---|---|
+| Supervisé seul (baseline+) | train | 0.818 | 0.807 / 0.754 / 0.897 | 15.1 / 10.4 / 5.6 | 4.71 / 2.50 / 1.73 |
+| **Mean Teacher** | **train** | **0.854** | **0.841 / 0.786 / 0.926** | **12.3 / 9.8 / 4.1** | **4.06 / 2.26 / 1.24** |
+| Mean Teacher (**modèle rendu**) | train + val | 0.947 | 0.951 / 0.915 / 0.975 | 4.2 / 2.6 / 1.7 | 0.87 / 0.56 / 0.48 |
 
-Mean Teacher est meilleur sur toutes les mesures grâce aux 1 004 images sans annotation. Le myocarde reste le plus dur à segmenter.
+Mean Teacher est meilleur que le supervisé seul sur toutes les mesures grâce aux 1 004 images sans annotation. Le myocarde reste le plus dur à segmenter. On a choisi la recette avec le modèle entraîné sur le train seul, puis on l'a réentraîné sur train + val pour le modèle rendu : ses scores sur la validation sont plus hauts car il a vu ces images.
 
-### Diagnostic (66 patients, validation croisée en 5 plis)
+### Diagnostic (66 patients)
 
-| Méthode | Bien classés | Exactitude |
-|---|---|---|
-| Encodeur du UNet gelé + tête | 18 / 66 | 27 % |
-| Encodeur du UNet réentraîné + tête | 17 / 66 | 26 % |
-| **Mesures du cœur + 10 petits réseaux** | **56 / 66** | **84.8 %** |
+| Méthode | Évaluation | Bien classés | Exactitude |
+|---|---|---|---|
+| Encodeur du UNet gelé + tête | validation croisée | 18 / 66 | 27 % |
+| Encodeur du UNet réentraîné + tête | validation croisée | 17 / 66 | 26 % |
+| **Mesures du cœur + 10 petits réseaux** | **validation croisée** | **56 / 66** | **84.8 %** |
+| Mesures du cœur + 10 petits réseaux (**modèle rendu**) | entraîné sur les 66 patients | 66 / 66 | 100 % |
 
-Rappel par groupe : NOR 15/15, MINF 10/15, DCM 11/12, HCM 13/16, RV 7/8.
+Rappel par groupe (validation croisée en 5 plis) : NOR 15/15, MINF 10/15, DCM 11/12, HCM 13/16, RV 7/8.
+
+Le classifieur rendu est entraîné sur les 66 patients : son 66/66 est donc un score sur ses propres données d'entraînement, le vrai résultat est celui de la validation croisée.
