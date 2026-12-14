@@ -25,11 +25,14 @@ Les scores par structure sont ceux du dernier modèle. Hausdorff = pire écart e
 
 ## Démarrage rapide
 
+Décompresser le zip, puis :
+
 ```bash
-git clone https://github.com/Enes-ozko/HeartBeat-Net.git
 cd HeartBeat-Net
 pip install -r requirements.txt
 ```
+
+Le même code est sur GitHub : https://github.com/Enes-ozko/HeartBeat-Net (branche `main`).
 
 Le dossier `Data/` du challenge se place **à côté** du dossier `HeartBeat-Net/` :
 
@@ -62,6 +65,8 @@ python3 evaluer_classification.py ../semi-supervised/models/mean_teacher_final/l
 ```
 
 Les images doivent être nommées `patientXXX_YY_ZZ.png`. Le diagnostic de chaque patient est écrit dans `predictions_diagnostic.csv`. Sans argument, le script évalue les 66 patients d'entraînement. Le classifieur rendu les a tous vus, donc le score honnête est celui de la validation croisée (84,8 %, dans `classification.ipynb`).
+
+Si `Data/` n'est pas à côté de `HeartBeat-Net/`, ajouter `--data <chemin_vers_Data>` aux deux scripts. `-h` affiche toutes les options.
 
 ### Charger le modèle dans Python
 
@@ -105,7 +110,7 @@ classification/        étape 4
 resultats/             tableaux et figures, un dossier par étape
 ```
 
-Chaque étape a aussi sa branche, et chaque branche reprend la précédente :
+Sur GitHub, chaque étape a aussi sa branche, et chaque branche reprend la précédente :
 
 | Branche | Contenu |
 |---|---|
@@ -190,10 +195,17 @@ Le UNet rendu segmente chaque patient à deux instants : fin de remplissage (ED)
 
 ## Refaire les entraînements
 
-Ouvrir chaque notebook depuis son dossier et tout exécuter, dans l'ordre des étapes :
+Ouvrir chaque notebook depuis son dossier et tout exécuter. Tout ce qu'on a testé est là :
 
-1. `baseline/baseline_plus.ipynb` ;
-2. `semi-supervised/mean_teacher.ipynb` (`FINAL = True` pour entraîner sur entraînement + validation) ;
-3. `classification/classification.ipynb`.
+| Étape | Notebook | Ce qu'il entraîne |
+|---|---|---|
+| 1 | `baseline/baseline.ipynb` | UNet de départ, 6 learning rates |
+| 2 | `baseline/ablation.ipynb` | V1, V1n, V2, V3, V4, V5, V4b sur 3 graines, FixMatch et FixMatch avec professeur EMA |
+| 2 | `baseline/baseline_plus.ipynb` | baseline+ ; essais `DOUBLE_CONV`, `WEIGHTED_CE`, `FOCAL` |
+| 3 | `semi-supervised/pseudo_labels.ipynb` | pseudo-labels |
+| 3 | `semi-supervised/mean_teacher.ipynb` | Mean Teacher (`FINAL = True` : entraînement + validation) |
+| 3 | `semi-supervised/figures.ipynb` | figures et tableau de la tâche 1 |
+| 4 | `classification/classification_encodeur.ipynb` | encodeur du UNet gelé, puis réentraîné, + tête |
+| 4 | `classification/classification.ipynb` | mesures du cœur + 10 réseaux |
 
-Les pseudo-labels partent du modèle de la baseline+, et le diagnostic part du Mean Teacher rendu. Nos entraînements ont tourné sur GPU (Kaggle). Sur Kaggle, les notebooks trouvent les données tout seuls.
+Dans `ablation.ipynb`, `A_LANCER` choisit les variantes à entraîner. Les pseudo-labels partent du modèle de la baseline+, et le diagnostic part du Mean Teacher rendu. Nos entraînements ont tourné sur GPU (Kaggle). Sur Kaggle, les notebooks trouvent les données tout seuls.

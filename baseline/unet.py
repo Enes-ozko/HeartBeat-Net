@@ -20,15 +20,12 @@ def initialize_weights(*models):
 
 
 def _conv_bn_relu(in_channels, out_channels, padding):
-    """Convolution 3x3 -> BatchNorm -> ReLU.
-    padding=1 garde la taille de la carte (cours : P = (F-1)/2) ; padding=0 la réduit de 2 px."""
     return [nn.Conv2d(in_channels, out_channels, kernel_size=3, padding=padding),
             nn.BatchNorm2d(out_channels),
             nn.ReLU(inplace=True)]
 
 
 class _EncoderBlock(nn.Module):
-    """Un niveau de l'encodeur : 1 (ou 2 si double_conv) conv 3x3 + BN + ReLU, [dropout], max pooling 2x2."""
 
     def __init__(self, in_channels, out_channels, dropout=False, padding=0, double_conv=False):
         super(_EncoderBlock, self).__init__()
@@ -45,8 +42,6 @@ class _EncoderBlock(nn.Module):
 
 
 class _DecoderBlock(nn.Module):
-    """Un niveau du décodeur : 1 (ou 2 si double_conv) conv 3x3 + BN + ReLU, puis convolution
-    transposée 2x2 de pas 2 (agrandissement x2 appris)."""
 
     def __init__(self, in_channels, middle_channels, out_channels, padding=0, double_conv=False):
         super(_DecoderBlock, self).__init__()
@@ -61,17 +56,6 @@ class _DecoderBlock(nn.Module):
 
 
 class UNet(nn.Module):
-    """UNet de départ, rendu configurable pour l'étude d'ablation (V3, V4, V5).
-
-    - largeur    : multiplie le nombre de filtres de chaque couche (1 = UNet de départ :
-                   4 -> 8 -> 16 -> 32 filtres, ~60 k paramètres ; 8 = 32 -> 64 -> 128 -> 256,
-                   comme le UNet de la baseline+, ~3,8 M paramètres) ;
-    - padding    : True = padding de 1 dans toutes les convolutions 3x3 : les cartes gardent
-                   leur taille, la sortie est alignée pixel à pixel sur l'image (sans padding,
-                   les cartes rétrécissent et sont ré-étirées par interpolation) ;
-    - double_conv: True = 2 convolutions 3x3 par niveau (UNet original) au lieu d'une.
-    Les valeurs par défaut reproduisent exactement le réseau d'origine (mêmes poids chargeables).
-    """
 
     def __init__(self, num_classes, largeur=1, padding=False, double_conv=False):
         super(UNet, self).__init__()

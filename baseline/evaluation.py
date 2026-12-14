@@ -1,28 +1,3 @@
-# -*- coding: utf-8 -*-
-"""
-Évaluation du balayage de learning rate et du modèle retenu (projet MTI865, ACDC).
-
-Ce module ne contient que des fonctions : rien ne s'exécute à l'import.
-Il est appelé depuis les dernières cellules de `ablation.ipynb`.
-
-Choix techniques :
-- pas de pandas (bloqué sur certains postes Windows) : csv / json / numpy uniquement ;
-- pas de `utils.inference` (elle appelle `.cuda()` sans vérification) : tout tourne sur CPU,
-  les poids sont chargés avec `torch.load(..., map_location='cpu')` ;
-- les images de validation sont lues directement avec PIL + `transforms.ToTensor()`,
-  exactement comme `medicalDataLoader.MedicalImageDataset('val', ..., equalize=False)`
-  (mêmes listes triées d'images et de masques, appariées dans l'ordre) ;
-- les classes sont nommées « classe 1/2/3 » : la correspondance avec VD / myocarde / VG
-  reste à vérifier visuellement.
-
-Règle d'évaluation (la même pour tout le projet) : on n'utilise PAS la meilleure époque,
-car la choisir sur la validation puis rapporter son score sur cette même validation donne un
-chiffre optimiste. Pour COMPARER les configurations (lr, baseline / V1…), toutes les
-métriques (Dice, CE, Hausdorff, ASD) sont moyennées sur les N_DERNIERES dernières époques,
-et le lr est choisi sur le Dice ainsi moyenné. Le modèle RENDU est le dernier
-(models/<nom>/last_model) : son détail par classe décrit le modèle livré.
-"""
-
 import csv
 import json
 import os
@@ -44,34 +19,17 @@ from unet import UNet
 from tools import getTargetSegmentation, dice_per_class
 
 
-# --------------------------------------------------------------------------------------
-# Constantes d'affichage (mêmes couleurs de classes dans toutes les figures)
-# --------------------------------------------------------------------------------------
 N_CLASSES = 4
 NOMS_CLASSES = ['fond (classe 0)', 'classe 1', 'classe 2', 'classe 3']
-# Fond noir + 3 premières teintes catégorielles d'une palette validée daltonisme.
 COULEURS_CLASSES = ['#000000', '#2a78d6', '#eb6834', '#1baf7a']
-COULEUR_ERREUR = '#d55181'      # magenta : distinct des 3 couleurs de classes
-COULEUR_MOYENNE = '#222222'     # encre foncée pour la courbe « moyenne »
+COULEUR_ERREUR = '#d55181'
+COULEUR_MOYENNE = '#222222'
 CMAP_CLASSES = ListedColormap(COULEURS_CLASSES)
 
-# Nombre d'époques finales sur lesquelles on moyenne le Dice de validation (règle commune au projet)
 N_DERNIERES = 10
 
 
 def moyenne_dernieres_epoques(history, n=N_DERNIERES):
-    """TOUTES les métriques de validation moyennées sur les n dernières époques de history.
-
-    Ce sont elles qui servent à comparer les configurations (lr, baseline / V1…) : une
-    seule époque est bruitée, la moyenne de 10 l'est beaucoup moins.
-    - Dice (critère de choix du lr) + son écart-type (stabilité de la fin d'entraînement) ;
-    - CE de validation ;
-    - Hausdorff et ASD (px) : calculés par runTraining aux N_DERNIERES dernières époques
-      seulement (calcul lent), dans history['val_hd_dernieres'] / ['val_asd_dernieres']
-      (une liste [classe 1, classe 2, classe 3] par époque). Absents d'un ancien
-      history.json -> NaN.
-    Par classe : moyenne sur les époques (NaN ignorés) ; « moyen » : moyenne des 3 classes.
-    """
     d = np.asarray(history['val_dice_mean'][-n:], dtype=float)
     par_classe = np.asarray(history['val_dice'][-n:], dtype=float).mean(axis=0)
     res = {'dice_moyen_dernieres': float(d.mean()),
@@ -86,21 +44,12 @@ def moyenne_dernieres_epoques(history, n=N_DERNIERES):
     return res
 
 
-# --------------------------------------------------------------------------------------
-# Utilitaires fichiers
-# --------------------------------------------------------------------------------------
 def nom_modele(lr, prefixe='lr', seed=None):
-    """Nom du modèle utilisé par la boucle d'entraînement : '<prefixe>_<lr>' ou, avec une
-    seed, '<prefixe>_<lr>_s<seed>' (ex. 'v1n_0.003_s2')."""
     nom = '{}_{}'.format(prefixe, lr)
     return nom if seed is None else '{}_s{}'.format(nom, seed)
 
 
 def lire_historiques(lrs, dossier_stats='Results/Statistics', prefixe='lr', seed=None):
-    """Lit les fichiers history.json écrits par la boucle de balayage (une variante).
-
-    Renvoie un dictionnaire {lr: history}. Lève une erreur explicite si un fichier manque.
-    """
     historiques = {}
     for lr in lrs:
         chemin = os.path.join(dossier_stats, nom_modele(lr, prefixe, seed), 'history.json')
@@ -112,7 +61,6 @@ def lire_historiques(lrs, dossier_stats='Results/Statistics', prefixe='lr', seed
 
 
 def ecrire_csv(lignes, colonnes, chemin):
-    """Écrit une liste de dictionnaires dans un CSV (séparateur virgule, UTF-8)."""
     os.makedirs(os.path.dirname(chemin) or '.', exist_ok=True)
     with open(chemin, 'w', newline='', encoding='utf-8') as f:
         w = csv.DictWriter(f, fieldnames=colonnes)
@@ -122,14 +70,12 @@ def ecrire_csv(lignes, colonnes, chemin):
 
 
 def _formater(v, nd=4):
-    """Formatage d'une cellule de tableau (flottants arrondis, NaN -> 'n/d')."""
     if isinstance(v, (float, np.floating)):
         return 'n/d' if np.isnan(v) else '{:.{}f}'.format(v, nd)
     return str(v)
 
 
 def tableau_markdown(lignes, colonnes, entetes=None):
-    """Construit un tableau markdown (chaîne) à partir d'une liste de dictionnaires."""
     entetes = entetes or colonnes
     txt = '| ' + ' | '.join(entetes) + ' |\n'
     txt += '|' + '|'.join(['---'] * len(colonnes)) + '|\n'
@@ -139,11 +85,6 @@ def tableau_markdown(lignes, colonnes, entetes=None):
 
 
 def sauvegarder_figure(fig, chemin_png):
-    """Enregistre la figure en PNG (300 dpi, obligatoire) puis tente le PDF.
-
-    Le PDF est dans un try/except car Windows peut bloquer `fontTools`.
-    Renvoie la liste des fichiers effectivement écrits.
-    """
     os.makedirs(os.path.dirname(chemin_png) or '.', exist_ok=True)
     fig.savefig(chemin_png, dpi=300, bbox_inches='tight')
     ecrits = [chemin_png]
@@ -151,23 +92,12 @@ def sauvegarder_figure(fig, chemin_png):
     try:
         fig.savefig(chemin_pdf, bbox_inches='tight')
         ecrits.append(chemin_pdf)
-    except Exception as e:  # noqa: BLE001 - on veut juste prévenir, pas planter
+    except Exception as e:
         print("[Avertissement] PDF non enregistré ({}) : {}".format(chemin_pdf, e))
     return ecrits
 
 
-# --------------------------------------------------------------------------------------
-# A. Données, modèle et métriques (calculées UNE seule fois par modèle)
-# --------------------------------------------------------------------------------------
 def charger_validation(root_dir='./Data/', normaliser=False):
-    """Charge toute la validation en mémoire (74 coupes 256x256 : c'est léger).
-
-    normaliser=True : z-score par image (même opération que l'entraînement de la variante).
-    Renvoie :
-      images : tenseur float (N, 1, H, W) dans [0, 1] (ou normalisé)
-      gt     : tenseur long (N, H, W) de classes 0..3 (via getTargetSegmentation)
-      noms   : liste des noms de fichiers d'images
-    """
     dossier_img = os.path.join(root_dir, 'val', 'Img')
     dossier_gt = os.path.join(root_dir, 'val', 'GT')
     noms_img = sorted(os.listdir(dossier_img))
@@ -177,23 +107,22 @@ def charger_validation(root_dir='./Data/', normaliser=False):
     for n_img, n_gt in zip(noms_img, noms_gt):
         images.append(to_tensor(Image.open(os.path.join(dossier_img, n_img))))
         masques.append(to_tensor(Image.open(os.path.join(dossier_gt, n_gt)).convert('L')))
-    images = torch.stack(images)                 # (N, 1, H, W)
-    if normaliser == 'ecretage':                 # écrêtage 1-99 % puis z-score (V4b), même code que l'entraînement
+    images = torch.stack(images)
+    if normaliser == 'ecretage':
         from dataset import normaliser_image
         images = torch.stack([normaliser_image(im, ecretage=True) for im in images])
-    elif normaliser:                             # z-score par image
+    elif normaliser:
         m = images.mean(dim=(1, 2, 3), keepdim=True)
         e = images.std(dim=(1, 2, 3), keepdim=True)
         images = (images - m) / (e + 1e-6)
-    masques = torch.stack(masques)               # (N, 1, H, W)
-    gt = getTargetSegmentation(masques)          # (N, H, W) ; squeeze() du code de départ
-    if gt.dim() == 2:                            # cas N = 1 : on garde l'axe des coupes
+    masques = torch.stack(masques)
+    gt = getTargetSegmentation(masques)
+    if gt.dim() == 2:
         gt = gt.unsqueeze(0)
     return images, gt, noms_img
 
 
 def charger_modele(chemin_poids, construire=None):
-    """Crée le réseau (UNet par défaut), charge les poids sur CPU, passe en mode évaluation."""
     net = construire() if construire else UNet(N_CLASSES)
     net.load_state_dict(torch.load(chemin_poids, map_location='cpu'))
     net.eval()
@@ -201,18 +130,10 @@ def charger_modele(chemin_poids, construire=None):
 
 
 def compter_parametres(net):
-    """Nombre de paramètres entraînables (même calcul que dans runTraining)."""
     return int(sum(p.numel() for p in net.parameters() if p.requires_grad))
 
 
 def predire_et_ce(net, images, gt, batch_size=8):
-    """Un seul passage du réseau sur la validation (CPU).
-
-    Renvoie (preds, ce) : preds = argmax des classes (N, H, W) ; ce = entropie croisée
-    moyenne sur tous les pixels de la validation (calculée d'un bloc, donc très
-    légèrement différente de la moyenne des CE par batch de history.json, le dernier
-    batch étant plus petit).
-    """
     somme_ce, n_pixels, preds = 0.0, 0, []
     with torch.no_grad():
         for k in range(0, images.shape[0], batch_size):
@@ -225,18 +146,6 @@ def predire_et_ce(net, images, gt, batch_size=8):
 
 
 def garder_plus_grande_composante(preds, n_classes=N_CLASSES, ratio_min=None):
-    """Post-traitement par composantes connexes (8-connexité), coupe par coupe et structure
-    par structure (VD, Myo, VG). Aucun réentraînement : on l'applique aux prédictions d'un
-    modèle déjà entraîné.
-      - ratio_min=None : ne garde que la plus grande tache, les autres repassent en fond
-        (version classique, celle de la baseline+) ;
-      - ratio_min=0.2  : version douce, n'enlève que les taches de moins de 20 % de la plus
-        grande. Sur la V4, la version classique dégrade l'ASD (3.10 -> 4.00 px) : en 2D, un
-        Myo en anneau ou un VD basal se coupe parfois en deux vrais morceaux, et la version
-        classique en efface un. La version douce garde le gain sur le Hausdorff
-        (11.4 -> 10.4 px) sans abîmer l'ASD (3.10 -> 3.17).
-    preds : tenseur (N, H, W) de classes -> tenseur de même forme, nettoyé.
-    """
     from scipy import ndimage
     p_np = preds.cpu().numpy().copy()
     connexite = np.ones((3, 3), dtype=int)
@@ -255,15 +164,6 @@ def garder_plus_grande_composante(preds, n_classes=N_CLASSES, ratio_min=None):
 
 
 def distances_par_classe(preds, gt, n_classes=N_CLASSES):
-    """Hausdorff (medpy hd) et ASD (medpy assd, symétrique), coupe par coupe, en PIXELS.
-
-    Une seule boucle sur les coupes pour les deux distances. Pour chaque classe c >= 1 :
-      - vérité ET prédiction non vides  -> on calcule hd et assd ;
-      - vérité non vide, prédiction vide -> comptée dans `n_pred_vide` (pas de distance) ;
-      - vérité vide, prédiction non vide -> comptée dans `n_gt_vide` (pas de distance) ;
-      - les deux vides                   -> ignorée.
-    Écart-type de population (ddof=0) ; NaN si aucune distance n'a pu être calculée.
-    """
     p_np = preds.cpu().numpy()
     g_np = gt.cpu().numpy()
     nan = float('nan')
@@ -274,7 +174,7 @@ def distances_par_classe(preds, gt, n_classes=N_CLASSES):
             p = p_np[k] == c
             g = g_np[k] == c
             if g.any() and p.any():
-                d_hd.append(hd(p, g))            # voxelspacing=None -> pixels
+                d_hd.append(hd(p, g))
                 d_asd.append(assd(p, g))
             elif g.any():
                 n_pred_vide += 1
@@ -301,15 +201,6 @@ def _moyenne_sans_nan(valeurs):
 
 
 def calculer_metriques(preds, gt, ce, nb_parametres):
-    """Toutes les métriques d'un modèle à partir de ses prédictions.
-
-    - 'par_classe' : une ligne par classe 1..3 puis une ligne « moyenne » (moyenne des
-      3 classes pour Dice / HD / ASD ; les comptes sont sommés) -> tableau détaillé ;
-    - champs résumés (ce_moyenne, dice_moyen, hd_moyenne_px, asd_moyenne_px,
-      nb_parametres) -> une ligne du tableau comparatif.
-    Le Dice est « pooled » sur toute la validation (même définition que dice_per_class
-    pendant l'entraînement).
-    """
     dices = dice_per_class(preds, gt)
     dist = distances_par_classe(preds, gt)
     lignes = []
@@ -339,20 +230,12 @@ def calculer_metriques(preds, gt, ce, nb_parametres):
             'par_classe': lignes}
 
 
-# --------------------------------------------------------------------------------------
-# B. Courbes d'apprentissage
-# --------------------------------------------------------------------------------------
 def figure_courbes_apprentissage(history, chemin_png, titre=None):
-    """(a) perte d'entraînement et CE de validation ; (b) Dice de validation par époque.
-
-    Les époques sont numérotées à partir de 1 ; la zone grisée = les N_DERNIERES dernières
-    époques, celles qui servent au score rapporté (le modèle évalué est le dernier).
-    """
     n = len(history['train_loss'])
     ep = np.arange(1, n + 1)
     k = min(N_DERNIERES, n)
     fin = moyenne_dernieres_epoques(history, k)
-    dices = np.asarray(history['val_dice'])      # (n, 3)
+    dices = np.asarray(history['val_dice'])
 
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 
@@ -393,16 +276,7 @@ def figure_courbes_apprentissage(history, chemin_png, titre=None):
     return fig, ecrits
 
 
-# --------------------------------------------------------------------------------------
-# C. Figure qualitative
-# --------------------------------------------------------------------------------------
 def dice_par_coupe(preds, gt, n_classes=N_CLASSES):
-    """Dice moyen de chaque coupe, sur les classes présentes (vérité OU prédiction).
-
-    Une classe absente à la fois de la vérité et de la prédiction n'entre pas dans la
-    moyenne (sinon elle compterait pour un Dice de 1). Coupe sans aucune structure
-    (ni vérité, ni prédiction) -> NaN, exclue du classement.
-    """
     out = np.full(preds.shape[0], np.nan)
     for k in range(preds.shape[0]):
         valeurs = []
@@ -418,15 +292,10 @@ def dice_par_coupe(preds, gt, n_classes=N_CLASSES):
 
 
 def choisir_coupes(dices_coupes, seed=0):
-    """Indices de 4 coupes distinctes : meilleure, médiane, pire, une au hasard.
-
-    Le hasard utilise np.random.default_rng(seed) (reproductible) parmi les coupes
-    valides restantes. Renvoie une liste de (indice, étiquette).
-    """
     valides = np.where(~np.isnan(dices_coupes))[0]
     if valides.size < 4:
         raise ValueError("Moins de 4 coupes valides pour la figure qualitative.")
-    ordre = valides[np.argsort(dices_coupes[valides], kind='stable')]   # croissant
+    ordre = valides[np.argsort(dices_coupes[valides], kind='stable')]
     choix = [(int(ordre[-1]), 'meilleure'),
              (int(ordre[len(ordre) // 2]), 'médiane'),
              (int(ordre[0]), 'pire')]
@@ -438,12 +307,6 @@ def choisir_coupes(dices_coupes, seed=0):
 
 
 def figure_qualitative(images, gt, preds, choix, noms, dices_coupes, chemin_png):
-    """Une ligne par coupe : image IRM, vrai masque, prédiction, carte des erreurs.
-
-    Même palette (CMAP_CLASSES, valeurs 0..3) pour le vrai masque et la prédiction.
-    Carte des erreurs : image en niveaux de gris + pixels où prédiction != vérité en magenta.
-    Le titre de chaque ligne est le nom du fichier.
-    """
     n = len(choix)
     fig = plt.figure(figsize=(12, 3.3 * n + 0.6))
     sous_figs = fig.subfigures(n, 1)
@@ -478,20 +341,11 @@ def figure_qualitative(images, gt, preds, choix, noms, dices_coupes, chemin_png)
     return fig, ecrits
 
 
-# --------------------------------------------------------------------------------------
-# D. Sensibilité au learning rate (compare les lr : tracée après le balayage)
-# --------------------------------------------------------------------------------------
 def figure_balayage_lr(historiques, chemin_png):
-    """(a) Dice final (moyenne des N_DERNIERES dernières époques) selon le lr ;
-    (b) Dice moyen de validation par époque pour chaque lr.
-
-    Couleurs de classes communes aux autres figures, époques numérotées à partir de 1.
-    """
     lrs = list(historiques.keys())
     fins = [moyenne_dernieres_epoques(historiques[lr]) for lr in lrs]
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
 
-    # (a) Dice de fin d'entraînement en fonction du learning rate (barres = écart-type)
     ax = axes[0]
     per_class = np.array([f['dice_dernieres_par_classe'] for f in fins])
     for c in range(3):
@@ -508,14 +362,13 @@ def figure_balayage_lr(historiques, chemin_png):
     ax.legend()
     ax.set_title("(a) Dice de fin d'entraînement selon le lr")
 
-    # (b) Évolution du Dice moyen de validation par époque
     ax = axes[1]
     cmap = plt.cm.viridis
     for k, lr in enumerate(lrs):
         y = historiques[lr]['val_dice_mean']
         ax.plot(np.arange(1, len(y) + 1), y, color=cmap(k / max(len(lrs) - 1, 1)),
                 label='lr = {}'.format(lr))
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True))   # époques entières
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
     ax.set_xlabel("Époque")
     ax.set_ylabel("Dice moyen de validation")
     ax.set_ylim(0, 1)
@@ -528,27 +381,12 @@ def figure_balayage_lr(historiques, chemin_png):
     return fig, ecrits
 
 
-# --------------------------------------------------------------------------------------
-# E. Évaluation complète d'un entraînement + tableau comparatif lr x modèles
-# --------------------------------------------------------------------------------------
 DOSSIER_STATS = os.path.join('Results', 'Statistics')
 DOSSIER_FIGURES = os.path.join('Results', 'Figures')
 
 
 def evaluer_entrainement(nom, history, images, gt, noms, construire=None,
                          dossier_modeles='models', figures=True, seed=0):
-    """À appeler juste après l'entraînement d'un modèle (un lr) : tout est fait en une fois.
-
-    1. charge models/<nom>/last_model (le DERNIER modèle, pas la meilleure époque) et
-       prédit la validation une seule fois ;
-    2. calcule les métriques de ce modèle (CE, Dice, Hausdorff, ASD par classe, nb de
-       paramètres : décrivent le modèle rendu), y ajoute les métriques moyennées sur les
-       N_DERNIERES dernières époques (lues dans history : servent à comparer et au choix
-       du lr) et écrit le tout dans Results/Statistics/<nom>/metrics.json ;
-    3. si figures=True, trace les courbes d'apprentissage et la figure qualitative de ce
-       modèle dans Results/Figures/<nom>/ (figures fermées : rien ne s'affiche ici).
-    Renvoie le dictionnaire des métriques.
-    """
     net = charger_modele(os.path.join(dossier_modeles, nom, 'last_model'), construire)
     preds, ce = predire_et_ce(net, images, gt)
     m = calculer_metriques(preds, gt, ce, compter_parametres(net))
@@ -576,7 +414,6 @@ def evaluer_entrainement(nom, history, images, gt, noms, construire=None,
 
 
 def lire_metriques(nom):
-    """Lit Results/Statistics/<nom>/metrics.json (None s'il n'existe pas encore)."""
     chemin = os.path.join(DOSSIER_STATS, nom, 'metrics.json')
     if not os.path.exists(chemin):
         return None
@@ -585,9 +422,6 @@ def lire_metriques(nom):
 
 
 def copier_figures(nom, dossier_resultats='Results', suffixe=''):
-    """Copie les figures d'un modèle (le retenu d'une variante) à la racine de Results/ pour
-    le rapport : fig_learning_curves<suffixe>.png/.pdf et fig_qualitative<suffixe>.png/.pdf
-    (suffixe = '_baseline', '_v1'…). Renvoie les fichiers copiés."""
     copies = []
     for src, dst in [('learning_curves', 'fig_learning_curves'), ('qualitative', 'fig_qualitative')]:
         for ext in ('.png', '.pdf'):
@@ -599,17 +433,10 @@ def copier_figures(nom, dossier_resultats='Results', suffixe=''):
     return copies
 
 
-# Un modèle (une variante) = un dictionnaire :
-#   'nom'       : nom affiché dans le tableau (ex. 'Baseline', 'V1 (augmentation)') ;
-#   'tag'       : suffixe des fichiers de synthèse (ex. 'baseline' -> table_final_baseline.csv) ;
-#   'prefixe'   : préfixe du modelName de la boucle de balayage ('lr' -> lr_0.01,
-#                 'v1_lr' -> v1_lr_0.01) ;
-#   'construire': fonction sans argument qui renvoie le réseau (non entraîné).
 MODELES_PAR_DEFAUT = [
     {'nom': 'Baseline', 'tag': 'baseline', 'prefixe': 'lr', 'construire': lambda: UNet(N_CLASSES)},
 ]
 
-# Toutes les métriques du tableau comparatif sont moyennées sur les N_DERNIERES dernières époques
 COLONNES_COMPARAISON = ['lr', 'modele', 'dice_moyen_dernieres', 'dice_ecart_type_dernieres',
                         'ce_val_dernieres', 'hd_moyenne_dernieres', 'asd_moyenne_dernieres',
                         'nb_parametres']
@@ -618,12 +445,6 @@ ENTETES_COMPARAISON = ['lr', 'Modèle', 'Dice moyen', 'Dice écart-type', 'CE mo
 
 
 def tableau_comparatif(lrs, modeles=None):
-    """Une ligne par (learning rate, modèle), groupée par lr. AUCUN recalcul : on lit
-    les metrics.json écrits par evaluer_entrainement pendant le balayage.
-
-    Si un modèle n'a pas encore été évalué pour un lr, la ligne est créée avec 'n/d'
-    (le nombre de paramètres reste calculé à partir de l'architecture).
-    """
     modeles = modeles or MODELES_PAR_DEFAUT
     nan = float('nan')
     lignes = []
@@ -642,9 +463,6 @@ def tableau_comparatif(lrs, modeles=None):
     return lignes
 
 
-# --------------------------------------------------------------------------------------
-# F. Comparaison des variantes à lr fixé, sur plusieurs seeds
-# --------------------------------------------------------------------------------------
 NOMS_STRUCTURES = ['VD (classe 1)', 'Myo (classe 2)', 'VG (classe 3)']
 METRIQUES_VARIANTES = ['dice_moyen_dernieres', 'ce_val_dernieres', 'hd_moyenne_dernieres',
                        'asd_moyenne_dernieres']
@@ -665,13 +483,6 @@ def _moy_std(valeurs):
 
 
 def agreger_seeds(variantes, lrs, seeds):
-    """Une ligne par (variante, lr) : chaque métrique (déjà moyennée sur les N_DERNIERES
-    dernières époques) est moyennée sur les seeds, avec son écart-type entre seeds.
-
-    variantes : liste de dicts {'nom', 'prefixe'} (+ 'lr' optionnel : lr propre à la variante,
-    sinon ceux de `lrs`). Les seeds manquantes sont ignorées (n_seeds l'indique).
-    Renvoie (lignes, lignes_par_seed).
-    """
     lignes, par_seed = [], []
     for v in variantes:
         for lr in ([v['lr']] if 'lr' in v else lrs):
@@ -691,7 +502,6 @@ def agreger_seeds(variantes, lrs, seeds):
 
 
 def tableau_variantes_markdown(lignes):
-    """Tableau markdown « moyenne ± écart-type entre seeds » pour chaque métrique."""
     txt = '| Variante | lr | Seeds | ' + ' | '.join(ENTETES_METRIQUES) + ' | Nb paramètres |\n'
     txt += '|' + '|'.join(['---'] * (len(ENTETES_METRIQUES) + 4)) + '|\n'
     for l in lignes:
@@ -706,8 +516,6 @@ def tableau_variantes_markdown(lignes):
 
 
 def tableau_par_classe(variantes, lr, seeds):
-    """Dice, Hausdorff et ASD par structure (VD, Myo, VG) : moyenne sur les N_DERNIERES
-    dernières époques puis sur les seeds. Une ligne par (variante, structure)."""
     lignes = []
     for v in variantes:
         mets = [m for m in (lire_metriques(nom_modele(v.get('lr', lr), v['prefixe'], s)) for s in seeds) if m]
@@ -723,9 +531,6 @@ def tableau_par_classe(variantes, lr, seeds):
 
 
 def figure_comparaison_variantes(courbes, chemin_png):
-    """(a) Dice moyen de validation et (b) CE de validation par époque, une courbe par
-    variante : moyenne sur les seeds, bande = ± écart-type entre seeds.
-    courbes : {nom de variante: [history de chaque seed]}."""
     fig, axes = plt.subplots(1, 2, figsize=(11, 4))
     cmap = plt.cm.viridis
     for k, (nom, hists) in enumerate(courbes.items()):

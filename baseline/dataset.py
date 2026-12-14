@@ -11,7 +11,6 @@ from random import random, randint
 import torchvision.transforms.functional as TF
 from torchvision.transforms import InterpolationMode
 
-# Ignore warnings
 import warnings
 
 
@@ -22,17 +21,6 @@ PERCENTILES_ECRETAGE = (0.01, 0.99)
 
 
 def normaliser_image(img, ecretage=False):
-    """Normalisation de l'intensité PAR IMAGE (z-score) : x' = (x - moyenne) / écart-type.
-
-    Les IRM n'ont pas la même échelle d'intensité d'un patient à l'autre (moyenne de 12 à 65
-    selon les images) : on ramène chaque image à moyenne 0 et écart-type 1 (cours, intra S5
-    « normaliser par image/volume »). Moyenne et écart-type sont ceux de CETTE image : la même
-    opération s'applique au train, à la validation et au test. Le masque n'est jamais touché.
-
-    ecretage=True (V4b) : AVANT le z-score, les intensités sont ramenées entre les percentiles
-    1 et 99 de l'image. Quelques pixels très brillants (graisse, artefacts) gonflent sinon
-    l'écart-type et écrasent le contraste du reste (myocarde contre sang).
-    """
     if ecretage:
         bas, haut = torch.quantile(img.flatten().float(), torch.tensor(PERCENTILES_ECRETAGE))
         img = img.clamp(bas.item(), haut.item())
@@ -40,7 +28,6 @@ def normaliser_image(img, ecretage=False):
 
 
 def _normaliser_selon(img, normalize):
-    """normalize : False (rien), True (z-score), 'ecretage' (écrêtage 1-99 % puis z-score)."""
     if not normalize:
         return img
     return normaliser_image(img, ecretage=(normalize == 'ecretage'))
@@ -96,40 +83,22 @@ def make_dataset(root, mode):
 
 
 class MedicalImageDataset(Dataset):
-    """Face Landmarks dataset."""
 
     def __init__(self, mode, root_dir, transform=None, mask_transform=None, augment=False, equalize=False,
                  normalize=False):
-        """
-        Args:
-            root_dir (string): Directory with all the images.
-            transform (callable, optional): Optional transform to be applied
-                on a sample.
-        """
         self.root_dir = root_dir
         self.transform = transform
         self.mask_transform = mask_transform
         self.imgs = make_dataset(root_dir, mode)
         self.augmentation = augment
         self.equalize = equalize
-        self.normalize = normalize      # False / True (z-score par image) / 'ecretage' (écrêtage + z-score)
+        self.normalize = normalize
         self.mode = mode
 
     def __len__(self):
         return len(self.imgs)
 
     def augment(self, img, mask):
-        """Augmentation anatomiquement plausible (V1), chaque transformation avec proba 0.5.
-
-        PAS de retournements (flips) : ils mettraient le ventricule droit du mauvais côté du
-        gauche, une image impossible en IRM cardiaque (constaté lors d'un essai).
-        - rotation de -30° à +30° ;
-        - zoom de 0.9 à 1.1 et translation de -10 à +10 pixels ;
-        - luminosité et contraste de 0.8 à 1.2 (image seulement).
-        Géométrie : interpolation bilinéaire pour l'image, plus proche voisin pour le masque
-        (les valeurs 0 / 85 / 170 / 255 restent exactes) ; les zones ajoutées valent 0 (fond).
-        mask=None : image seule (images non annotées de FixMatch), mêmes tirages au hasard.
-        """
         if random() > 0.5:
             angle = random() * 60 - 30
             img = img.rotate(angle, resample=Image.BILINEAR)
@@ -169,13 +138,6 @@ class MedicalImageDataset(Dataset):
 
 
 class UnlabeledImageDataset(MedicalImageDataset):
-    """Images NON annotées (train/Img-Unlabeled, 1004 coupes) pour FixMatch.
-
-    Renvoie la « vue faible » : la même augmentation que les images annotées (augment=True),
-    puis la même normalisation. La vue forte est fabriquée ensuite sur le GPU à partir de
-    cette vue faible (tools.augmentation_forte), donc les deux vues restent alignées
-    pixel à pixel et le pseudo-label de la vue faible vaut pour la vue forte.
-    """
 
     def __init__(self, root_dir, transform=None, augment=False, normalize=False):
         self.root_dir = root_dir
